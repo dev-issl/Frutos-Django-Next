@@ -994,27 +994,36 @@ class OrderViewSet(viewsets.ModelViewSet):
                         'message': 'Total amount or subtotal is required.'
                     }, status=status.HTTP_400_BAD_REQUEST)
 
+            # Detect wholesale user / token early so Address (FK to users.User) never receives a WholesaleUser
+            is_wholesale_token = False
+            if hasattr(request, 'auth') and getattr(request.auth, 'get', None):
+                is_wholesale_token = request.auth.get('is_wholesale') == True
+            is_wholesale_user = is_wholesale_token or (
+                request.user.is_authenticated and request.user.__class__.__name__ == 'WholesaleUser'
+            )
+            regular_user = request.user if (request.user.is_authenticated and not is_wholesale_user) else None
+
             # Get or create user address
             shipping_address = None
             shipping_address_data = request.data.get('shipping_address')
             
-            if request.user.is_authenticated:
-                # For authenticated users, try to get their default address first
+            if regular_user:
+                # For regular authenticated users, try to get their default address first
                 from users.models import Address
-                shipping_address = Address.objects.filter(user=request.user, is_default=True).first()
+                shipping_address = Address.objects.filter(user=regular_user, is_default=True).first()
             
             # If no shipping address found and we have shipping address data, create a new address
             if not shipping_address and shipping_address_data:
                 from users.models import Address
-                # Create a new address record (for both authenticated and guest users)
+                # Create a new address record (for regular, wholesale, and guest users)
                 address_fields = {
-                    'user': request.user if request.user.is_authenticated else None,  # Allow None for guest users
+                    'user': regular_user,  # None for guest or wholesale users
                     'address_line_1': shipping_address_data.get('street_address') or shipping_address_data.get('address_line_1', ''),
                     'city': shipping_address_data.get('city', ''),
                     'state': shipping_address_data.get('state', ''),
                     'postal_code': shipping_address_data.get('zip_code') or shipping_address_data.get('postal_code', ''),
                     'country': shipping_address_data.get('country', 'Bangladesh'),
-                    'is_default': False if not request.user.is_authenticated else True  # Don't set as default for guest users
+                    'is_default': bool(regular_user)  # Don't set as default for guest/wholesale users
                 }
                 
                 # Validate required address fields
@@ -1077,17 +1086,25 @@ class OrderViewSet(viewsets.ModelViewSet):
             import random
             tracking_number = f"TRK-{datetime.datetime.now().strftime('%Y%m%d')}-{random.randint(10000, 99999)}"
 
-            # Check for wholesale token
-            is_wholesale_token = False
-            if hasattr(request, 'auth') and getattr(request.auth, 'get', None):
-                is_wholesale_token = request.auth.get('is_wholesale') == True
-                
-            # If it's a wholesale token, don't mistakenly attach the admin/users.User with the same ID
-            order_user = request.user if request.user.is_authenticated and not is_wholesale_token else None
+            # Attach regular user or wholesale user appropriately
+            order_user = regular_user
+            wholesale_user_obj = request.user if is_wholesale_user else None
+
+            default_name = ''
+            default_email = ''
+            default_phone = ''
+            if is_wholesale_user and request.user.is_authenticated:
+                default_name = getattr(request.user, 'contact_name', '') or getattr(request.user, 'business_name', '')
+                default_email = getattr(request.user, 'email', '')
+                default_phone = getattr(request.user, 'phone', '')
+            elif regular_user:
+                default_name = getattr(regular_user, 'name', '')
+                default_email = getattr(regular_user, 'email', '')
 
             # Create order data
             order_data = {
                 'user': order_user,
+                'wholesale_user': wholesale_user_obj,
                 'total_amount': total_amount,
                 'cart_subtotal': subtotal,
                 'status': Order.OrderStatus.PROCESSING,  # Set to processing after payment confirmation
@@ -1095,9 +1112,9 @@ class OrderViewSet(viewsets.ModelViewSet):
                 'shipping_address': shipping_address,
                 'shipping_method': shipping_method,
                 'tracking_number': tracking_number,
-                'customer_name': request.data.get('customer_name', ''),
-                'customer_email': request.data.get('customer_email', ''),
-                'customer_phone': request.data.get('customer_phone', ''),
+                'customer_name': request.data.get('customer_name') or default_name,
+                'customer_email': request.data.get('customer_email') or default_email,
+                'customer_phone': request.data.get('customer_phone') or default_phone,
             }
 
             if request.user and request.user.is_authenticated and getattr(request.user, 'user_type', '') == 'STAFF':
