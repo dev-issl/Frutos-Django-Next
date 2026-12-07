@@ -937,9 +937,21 @@ class BrandViewSet(viewsets.ModelViewSet):
             )
 
 class ReviewViewSet(viewsets.ModelViewSet):
-    queryset = Review.objects.all().order_by('-created_at')
+    queryset = Review.objects.select_related('product', 'user').order_by('-created_at')
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
-    
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        product_param = self.request.query_params.get('product', '').strip()
+        if product_param:
+            import uuid
+            try:
+                parsed_uuid = uuid.UUID(product_param)
+                qs = qs.filter(product_id=parsed_uuid)
+            except ValueError:
+                qs = qs.filter(product__slug=product_param)
+        return qs
+
     def get_serializer_class(self):
         if self.action in ['create', 'update', 'partial_update']:
             return ReviewCreateSerializer

@@ -237,13 +237,41 @@ class ProductAdditionalImageSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(obj.image.url)
         return None
 
+class ProductUUIDOrSlugField(serializers.RelatedField):
+    """Accept either a Product UUID or a Product slug on input."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, Product):
+            return data
+        val = str(data).strip() if data is not None else ''
+        if not val:
+            raise serializers.ValidationError('Product UUID or slug is required.')
+
+        import uuid
+        try:
+            parsed_uuid = uuid.UUID(val)
+            product = self.get_queryset().filter(id=parsed_uuid).first()
+            if product is None:
+                raise serializers.ValidationError(f'Product with ID "{val}" does not exist.')
+            return product
+        except ValueError:
+            product = self.get_queryset().filter(slug=val).first()
+            if product is None:
+                raise serializers.ValidationError(f'Product with slug "{val}" does not exist.')
+            return product
+
+    def to_representation(self, value):
+        return str(value.id)
+
+
 class ReviewSerializer(serializers.ModelSerializer):
     user = serializers.SerializerMethodField()
     product_name = serializers.CharField(source='product.name', read_only=True)
+    product_slug = serializers.CharField(source='product.slug', read_only=True)
 
     class Meta:
         model = Review
-        fields = ['id', 'user', 'product', 'product_name', 'rating', 'comment', 'created_at']
+        fields = ['id', 'user', 'product', 'product_slug', 'product_name', 'rating', 'comment', 'created_at']
 
     def get_user(self, obj):
         u = obj.user
@@ -257,9 +285,13 @@ class ReviewSerializer(serializers.ModelSerializer):
         }
 
 class ReviewCreateSerializer(serializers.ModelSerializer):
+    product = ProductUUIDOrSlugField(queryset=Product.objects.all())
+    product_slug = serializers.CharField(source='product.slug', read_only=True)
+
     class Meta:
         model = Review
-        fields = ['product', 'rating', 'comment']
+        fields = ['id', 'product', 'product_slug', 'rating', 'comment', 'created_at']
+        read_only_fields = ['id', 'product_slug', 'created_at']
 
     def validate(self, attrs):
         request = self.context.get('request')
