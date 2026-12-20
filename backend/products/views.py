@@ -560,6 +560,37 @@ class ProductViewSet(viewsets.ModelViewSet):
         self.perform_destroy(instance)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+def _update_with_optional_image_clear(viewset, request, *args, **kwargs):
+    partial = kwargs.pop('partial', False)
+    instance = viewset.get_object()
+    raw_data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
+
+    remove_val = raw_data.get('remove_image')
+    if 'remove_image' in raw_data:
+        raw_data.pop('remove_image', None)
+    clear_image = str(remove_val or '').strip().lower() in ('1', 'true', 'yes')
+
+    if 'image' in raw_data and 'image' not in request.FILES:
+        val = raw_data.get('image')
+        if val in (None, '', 'null', 'None'):
+            clear_image = True
+            raw_data.pop('image', None)
+
+    serializer = viewset.get_serializer(instance, data=raw_data, partial=partial)
+    serializer.is_valid(raise_exception=True)
+    viewset.perform_update(serializer)
+
+    if clear_image and 'image' not in request.FILES:
+        updated_instance = serializer.instance
+        if updated_instance.image:
+            updated_instance.image.delete(save=False)
+        updated_instance.image = None
+        updated_instance.save(update_fields=['image'])
+        serializer = viewset.get_serializer(updated_instance)
+
+    return Response(serializer.data)
+
+
 class CategoryViewSet(viewsets.ModelViewSet):
     # Annotate with subcategory count for richer frontend data
     # Prefetch subcategories to avoid N+1 queries
@@ -600,6 +631,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 {"error": f"Internal server error: {str(e)}"}, 
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    def update(self, request, *args, **kwargs):
+        return _update_with_optional_image_clear(self, request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -698,6 +732,9 @@ class SubCategoryViewSet(viewsets.ModelViewSet):
                 {"error": f"Internal server error: {str(e)}"}, 
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    def update(self, request, *args, **kwargs):
+        return _update_with_optional_image_clear(self, request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()

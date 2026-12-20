@@ -7,7 +7,7 @@ import { useAuth } from '@/app/context/AuthContext'
 import {
   getFrutasCategoryName,
   checkIsInternalWholesale,
-  pickCategoryFallbackImage,
+  CATEGORY_NO_IMAGE_PLACEHOLDER,
   doesProductMatchCategory,
 } from '@/lib/categoryHelper'
 import ProductCard from '@/app/components/ProductCard'
@@ -112,8 +112,12 @@ function CategoryMedallionIcon({ label = '' }) {
 }
 
 function CategoryCardContent({ item }) {
-  const [imgFailed, setImgFailed] = useState(false)
-  const resolvedSrc = imgFailed || !item.image ? (item.fallbackImage || '/homepage/cat_card_others.webp') : item.image
+  const [failedSrc, setFailedSrc] = useState(null)
+  const hasUploadedImage = Boolean(item.image) && failedSrc !== item.image
+  const resolvedSrc = hasUploadedImage
+    ? item.image
+    : (item.fallbackImage || CATEGORY_NO_IMAGE_PLACEHOLDER)
+  const isPlaceholder = resolvedSrc === CATEGORY_NO_IMAGE_PLACEHOLDER
 
   return (
     <div className="relative flex flex-col w-full rounded-[11px] sm:rounded-[12px] overflow-hidden bg-[#FAF9F2]">
@@ -126,8 +130,14 @@ function CategoryCardContent({ item }) {
           decoding="async"
           unoptimized
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-          onError={() => setImgFailed(true)}
-          className="object-cover transform-gpu will-change-transform transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
+          onError={() => {
+            if (item.image && failedSrc !== item.image) {
+              setFailedSrc(item.image)
+            }
+          }}
+          className={`object-cover transform-gpu will-change-transform transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isPlaceholder ? '' : 'group-hover:scale-[1.06]'
+          }`}
         />
 
         {/* Subtle Dark Forest-Green Curved Accent Behind Upper-Left of Medallion */}
@@ -262,15 +272,19 @@ export default function ProductGrid({
       })
       .map((c) => {
         const obj = typeof c === 'object' && c !== null ? c : { name: c }
-        const fallbackImage = pickCategoryFallbackImage(obj)
+        const rawImage = typeof (obj.image_url || obj.image) === 'string'
+          ? (obj.image_url || obj.image).trim()
+          : ''
+        const uploadedImage =
+          rawImage && !rawImage.includes('placehold.co') ? rawImage : null
         return {
           id: obj.name,
           label: obj.name,
           slug: obj.slug || '',
           categoryId: obj.id ?? null,
           totalProducts: typeof obj.total_products === 'number' ? obj.total_products : null,
-          image: obj.image_url || obj.image || fallbackImage,
-          fallbackImage,
+          image: uploadedImage,
+          fallbackImage: CATEGORY_NO_IMAGE_PLACEHOLDER,
           rawCategory: obj,
         }
       })

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Pencil, Trash2, Ticket, Truck, Eye, Calendar, CalendarDays, Settings, Percent, Package, X } from "lucide-react";
+import Link from "next/link";
+import { Plus, Pencil, Trash2, Ticket, Truck, Eye, Calendar, CalendarDays, Package, X } from "lucide-react";
 import Container from "@/app/dashboard/_components/Container";
 import DataTable from "@/app/dashboard/_components/DataTable";
 import Modal from "@/app/dashboard/_components/Modal";
@@ -17,24 +18,8 @@ const TABS = [
   { id: "freeshipping", label: "Free Shipping Rules" },
 ];
 
-const COUPON_TYPES = [
-  { value: "PRODUCT_DISCOUNT", label: "Product Discount" },
-  { value: "MIN_PRODUCT_QUANTITY", label: "Minimum Product Quantity" },
-  { value: "SHIPPING_DISCOUNT", label: "Shipping Discount" },
-  { value: "CART_TOTAL_DISCOUNT", label: "Cart Total Discount" },
-  { value: "FIRST_TIME_USER", label: "First Time User" },
-  { value: "USER_SPECIFIC", label: "User Specific" },
-];
-
 const inp = "w-full min-w-0 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 focus:bg-white transition-all";
 const lbl = "block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5";
-
-function toLocalDatetime(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 // ─── View Modal ────────────────────────────────────────────────────────
 function CouponViewModal({ open, item, type, onClose }) {
@@ -162,190 +147,6 @@ function CouponViewModal({ open, item, type, onClose }) {
   )
 }
 
-/* ─── Coupon Form ────────────────────────────────────────────── */
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api';
-
-function CouponForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
-  // Derive initial applicable_products IDs from applicable_products_data or applicable_products
-  const initProductIds = (() => {
-    if (initial.applicable_products_data?.length)
-      return initial.applicable_products_data.map(p => p.id);
-    if (initial.applicable_products?.length)
-      return initial.applicable_products;
-    return [];
-  })();
-
-  const [v, setV] = useState({
-    code: "", type: "PRODUCT_DISCOUNT",
-    discount_type: "PERCENT",
-    discount_percent: "", discount_amount: "",
-    min_quantity_required: "1",
-    min_cart_total: "", usage_limit: "", active: "true", valid_from: "", expires_at: "",
-    ...initial,
-    discount_type: initial.discount_type || "PERCENT",
-    discount_percent: initial.discount_percent != null ? String(initial.discount_percent) : "",
-    discount_amount:  initial.discount_amount  != null ? String(initial.discount_amount)  : "",
-    active: String(initial.active ?? true),
-    usage_limit: initial.usage_limit != null ? String(initial.usage_limit) : "",
-    valid_from: toLocalDatetime(initial.valid_from),
-    expires_at: toLocalDatetime(initial.expires_at),
-  });
-
-  const [selectedProductIds, setSelectedProductIds] = useState(initProductIds);
-  const [products, setProducts]   = useState([]);
-  const [prodLoading, setProdLoading] = useState(false);
-  const [submitting, setSubmitting]   = useState(false);
-  const set = (k, val) => setV(p => ({ ...p, [k]: val }));
-
-  // Load products list once
-  useState(() => {
-    setProdLoading(true);
-    fetch(`${API_BASE}/products/products/?page_size=200`)
-      .then(r => r.json())
-      .then(d => setProducts(d.results || d))
-      .catch(() => {})
-      .finally(() => setProdLoading(false));
-  });
-
-  const toggleProduct = (id) =>
-    setSelectedProductIds(prev =>
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    );
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      await onSubmit({
-        code:                 v.code,
-        type:                 v.type,
-        discount_type:        v.discount_type,
-        discount_percent:     v.discount_type === "PERCENT" ? (v.discount_percent || 0) : 0,
-        discount_amount:      v.discount_type === "FLAT"    ? (v.discount_amount  || 0) : 0,
-        min_quantity_required: parseInt(v.min_quantity_required) || 1,
-        min_cart_total:       v.min_cart_total || null,
-        usage_limit:          v.usage_limit ? parseInt(v.usage_limit) : null,
-        active:               v.active === "true",
-        valid_from:           v.valid_from ? new Date(v.valid_from).toISOString() : null,
-        expires_at:           v.expires_at ? new Date(v.expires_at).toISOString() : null,
-        applicable_products:  selectedProductIds,
-        target_user_type:     v.target_user_type || null,
-      });
-    } finally { setSubmitting(false); }
-  };
-
-  const btnBase = "px-4 py-2.5 text-sm rounded-xl border transition-all cursor-pointer font-bold shadow-sm";
-  const btnActive = `${btnBase} bg-amber-50 border-amber-200 text-amber-700 ring-2 ring-amber-500/20`;
-  const btnInactive = `${btnBase} bg-white border-slate-200 text-slate-500 hover:bg-slate-50`;
-
-  return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* LEFT COLUMN: Setup */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-5">
-           <h3 className="font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Settings className="w-4 h-4 text-slate-400" /> Coupon Configuration
-           </h3>
-
-           <div><label className={lbl}>Coupon Code *</label><input required className={inp + " uppercase font-black tracking-widest text-[#00694C]"} value={v.code} onChange={e => set("code", e.target.value.toUpperCase())} placeholder="e.g., SAVE20" /></div>
-           
-           <div>
-             <label className={lbl}>Coupon Type *</label>
-             <SearchableSelect required value={v.type} onChange={val => set("type", val)} options={COUPON_TYPES} />
-           </div>
-
-           <div>
-             <label className={lbl}>Target User Type</label>
-             <SearchableSelect
-               value={v.target_user_type || ""}
-               onChange={val => set("target_user_type", val)}
-               options={[
-                 { value: "", label: "All Users" },
-                 { value: "CUSTOMER", label: "Normal Users" },
-                 { value: "WHOLESALE", label: "Wholesale Users" },
-                 { value: "RESTAURANT", label: "Restaurant Users" },
-               ]}
-             />
-           </div>
-
-           <div>
-             <label className={lbl}>Discount Type *</label>
-             <div className="flex gap-3">
-               <button style={{cursor: 'pointer'}} type="button" className={`flex-1 ${v.discount_type === "PERCENT" ? btnActive : btnInactive}`} onClick={() => set("discount_type", "PERCENT")}>% Percentage</button>
-               <button style={{cursor: 'pointer'}} type="button" className={`flex-1 ${v.discount_type === "FLAT" ? btnActive : btnInactive}`} onClick={() => set("discount_type", "FLAT")}>€ Flat Amount</button>
-             </div>
-           </div>
-
-           {v.discount_type === "PERCENT" ? (
-             <div><label className={lbl}>Discount % *</label><input required type="number" min="0" max="100" step="0.01" className={`${inp} text-amber-600 font-bold bg-amber-50/30`} value={v.discount_percent} onChange={e => set("discount_percent", e.target.value)} placeholder="e.g., 20" /></div>
-           ) : (
-             <div><label className={lbl}>Flat Discount Amount (€) *</label><input required type="number" min="0" step="0.01" className={`${inp} text-amber-600 font-bold bg-amber-50/30`} value={v.discount_amount} onChange={e => set("discount_amount", e.target.value)} placeholder="e.g., 50" /></div>
-           )}
-
-           <div className="grid grid-cols-2 gap-4">
-             <div><label className={lbl}>Min Quantity</label><input type="number" min="1" className={inp} value={v.min_quantity_required} onChange={e => set("min_quantity_required", e.target.value)} /></div>
-             <div><label className={lbl}>Usage Limit</label><input type="number" min="1" className={inp} value={v.usage_limit} onChange={e => set("usage_limit", e.target.value)} placeholder="Unlimited" /></div>
-           </div>
-
-           {v.type === "CART_TOTAL_DISCOUNT" && (
-             <div><label className={lbl}>Min Cart Total (€)</label><input type="number" min="0" step="0.01" className={inp} value={v.min_cart_total || ""} onChange={e => set("min_cart_total", e.target.value)} placeholder="0.00" /></div>
-           )}
-        </div>
-
-        {/* RIGHT COLUMN: Limits & Products */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-5">
-           <h3 className="font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Calendar className="w-4 h-4 text-slate-400" /> Active Period & Products
-           </h3>
-
-           <div className="grid grid-cols-2 gap-4">
-             <div><label className={lbl}>Valid From *</label><input required type="datetime-local" className={`${inp} cursor-pointer`} value={v.valid_from} onChange={e => set("valid_from", e.target.value)} /></div>
-             <div><label className={lbl}>Expires At *</label><input required type="datetime-local" className={`${inp} cursor-pointer`} value={v.expires_at} onChange={e => set("expires_at", e.target.value)} /></div>
-           </div>
-
-           <div>
-             <label className={lbl}>Status</label>
-             <SearchableSelect value={v.active} onChange={val => set("active", val)} options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} />
-           </div>
-
-           <div className="flex flex-col flex-1 mt-2">
-             <label className={lbl}>Applicable Products <span className="text-slate-400 font-normal lowercase">(leave empty = all products)</span></label>
-             {prodLoading ? (
-               <div className="p-4 text-center text-sm font-semibold text-slate-500 bg-slate-50 rounded-xl border border-slate-200">Loading products...</div>
-             ) : (
-               <div className="border border-slate-200 rounded-xl bg-slate-50 h-48 overflow-y-auto divide-y divide-slate-100 shadow-inner p-1">
-                 {products.map(p => (
-                   <label key={p.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white rounded-lg transition-colors">
-                     <input
-                       type="checkbox"
-                       checked={selectedProductIds.includes(p.id)}
-                       onChange={() => toggleProduct(p.id)}
-                       className="w-4 h-4 text-[#00694C] bg-slate-100 border-slate-300 rounded focus:ring-[#00694C] focus:ring-2"
-                     />
-                     <span className="text-sm font-medium text-slate-700">{p.name}</span>
-                   </label>
-                 ))}
-                 {products.length === 0 && <p className="text-xs text-slate-400 px-3 py-2">No products found.</p>}
-               </div>
-             )}
-             {selectedProductIds.length > 0 && (
-               <p className="text-xs font-bold text-indigo-600 mt-2 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100 inline-block w-fit">
-                  {selectedProductIds.length} product(s) selected
-               </p>
-             )}
-           </div>
-        </div>
-      </div>
-
-      <div className="flex justify-end pt-5 border-t border-slate-200">
-        <button style={{cursor: 'pointer'}} type="submit" disabled={submitting} className="px-8 py-3 text-sm font-black tracking-wide bg-[#00694C] text-white rounded-xl hover:bg-[#085041] disabled:opacity-50 transition-colors shadow-md hover:shadow-lg w-full sm:w-auto">
-          {submitting ? "SAVING..." : submitLabel.toUpperCase()}
-        </button>
-      </div>
-    </form>
-  );
-}
-
 /* ─── Free Shipping Rule Form ────────────────────────────────── */
 function FreeShippingForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
   const [name, setName] = useState(initial.name || "");
@@ -459,7 +260,17 @@ export default function CouponsPage() {
   const actions = (row) => (
     <div className="flex items-center gap-1">
       <button style={{cursor: 'pointer'}} onClick={(e) => { e.stopPropagation(); setViewModal({ open: true, item: row, type: tab }); }} className="p-1.5 rounded-md hover:bg-blue-50 text-slate-500 hover:text-blue-600 transition-colors"><Eye className="w-4 h-4" /></button>
-      <button style={{cursor: 'pointer'}} onClick={(e) => { e.stopPropagation(); setModal({ open: true, mode: "edit", item: row }); }} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-700 transition-colors"><Pencil className="w-4 h-4" /></button>
+      {tab === "coupons" ? (
+        <Link
+          href={`/dashboard/coupons/${row.id}/edit`}
+          onClick={(e) => e.stopPropagation()}
+          className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-700 transition-colors inline-flex items-center justify-center"
+        >
+          <Pencil className="w-4 h-4" />
+        </Link>
+      ) : (
+        <button style={{cursor: 'pointer'}} onClick={(e) => { e.stopPropagation(); setModal({ open: true, mode: "edit", item: row }); }} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 hover:text-slate-700 transition-colors"><Pencil className="w-4 h-4" /></button>
+      )}
       <button style={{cursor: 'pointer'}} onClick={(e) => { e.stopPropagation(); setConfirm({ open: true, item: row, tab }); }} className="p-1.5 rounded-md hover:bg-red-50 text-slate-500 hover:text-red-600 transition-colors"><Trash2 className="w-4 h-4" /></button>
     </div>
   );
@@ -472,9 +283,18 @@ export default function CouponsPage() {
             <button style={{cursor: 'pointer'}} key={t.id} onClick={() => { setTab(t.id); setModal({ open: false, mode: "create", item: null }); setConfirm({ open: false, item: null, tab: null }); }} className={`px-3 py-1.5 text-sm rounded-md transition-colors ${tab === t.id ? "bg-white text-slate-800 shadow-sm font-medium" : "text-slate-500 hover:text-slate-700"}`}>{t.label}</button>
           ))}
         </div>
-        <button style={{cursor: 'pointer'}} onClick={() => setModal({ open: true, mode: "create", item: null })} className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-[#00694C] text-white rounded-md hover:bg-[#085041] whitespace-nowrap">
-          <Plus className="w-3.5 h-3.5" /> Add {getLabel()}
-        </button>
+        {tab === "coupons" ? (
+          <Link
+            href="/dashboard/coupons/create"
+            className="flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-[#00694C] text-white rounded-md hover:bg-[#085041] whitespace-nowrap no-underline w-full sm:w-auto"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Coupon
+          </Link>
+        ) : (
+          <button style={{cursor: 'pointer'}} onClick={() => setModal({ open: true, mode: "create", item: null })} className="flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-[#00694C] text-white rounded-md hover:bg-[#085041] whitespace-nowrap w-full sm:w-auto">
+            <Plus className="w-3.5 h-3.5" /> Add {getLabel()}
+          </button>
+        )}
       </div>
 
       <DataTable
@@ -495,12 +315,8 @@ export default function CouponsPage() {
         emptyMessage={`No ${tab === "coupons" ? "coupons" : "free shipping rules"} found`}
       />
 
-      <Modal open={modal.open} onClose={() => setModal({ open: false, mode: "create", item: null })} title={`${modal.mode === "edit" ? "Edit" : "Add"} ${getLabel()}`} maxWidth={tab === "coupons" ? "max-w-5xl" : "max-w-2xl"}>
-        {tab === "coupons" ? (
-          <CouponForm initial={modal.mode === "edit" ? modal.item : {}} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
-        ) : (
-          <FreeShippingForm initial={modal.mode === "edit" ? modal.item : {}} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
-        )}
+      <Modal open={modal.open} onClose={() => setModal({ open: false, mode: "create", item: null })} title={`${modal.mode === "edit" ? "Edit" : "Add"} Free Shipping Rule`} maxWidth="max-w-2xl">
+        <FreeShippingForm initial={modal.mode === "edit" ? modal.item : {}} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
       </Modal>
 
       <ConfirmDialog open={confirm.open} onClose={() => setConfirm({ open: false, item: null, tab: null })} onConfirm={handleDelete} title={`Delete ${getLabel()}`} message={`Are you sure you want to delete ${confirm.tab === "coupons" ? `"${confirm.item?.code}"` : "this rule"}? This action cannot be undone.`} />

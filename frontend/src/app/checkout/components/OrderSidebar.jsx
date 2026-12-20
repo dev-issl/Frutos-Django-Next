@@ -20,6 +20,7 @@ export default function OrderSidebar({
   subtotal,
   promoState,
   promoDiscount,
+  shippingDiscount = 0,
   delivery,
   total,
   hydrating = false,
@@ -119,9 +120,22 @@ export default function OrderSidebar({
             {promoState && promoDiscount > 0 && (
               <div className="flex justify-between items-center text-[13.5px]">
                 <span className="text-[#195E38] font-medium">
-                  Promo ({promoState.discount_percent ? `${promoState.discount_percent}% off` : promoState.code})
+                  Promo ({promoState.discount_type === 'FLAT'
+                    ? `€${Number(promoState.flat_discount_amount || 0).toFixed(2)} off`
+                    : `${promoState.discount_percent}% off`})
                 </span>
                 <span className="font-bold text-[#195E38]">−€{promoDiscount.toFixed(2)}</span>
+              </div>
+            )}
+
+            {promoState && shippingDiscount > 0 && (
+              <div className="flex justify-between items-center text-[13.5px]">
+                <span className="text-[#195E38] font-medium">
+                  Shipping Promo ({promoState.discount_type === 'FLAT'
+                    ? `€${Number(promoState.flat_discount_amount || 0).toFixed(2)} off`
+                    : `${promoState.discount_percent}% off`})
+                </span>
+                <span className="font-bold text-[#195E38]">−€{shippingDiscount.toFixed(2)}</span>
               </div>
             )}
 

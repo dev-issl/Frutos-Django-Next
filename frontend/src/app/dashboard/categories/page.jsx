@@ -10,6 +10,7 @@ import { useToastContext } from "@/app/dashboard/_components/Toaster";
 import { useModel } from "@/app/dashboard/_lib/useModel";
 import SearchableSelect from "@/app/dashboard/_components/SearchableSelect";
 import { categoriesService, subcategoriesService } from "@/app/dashboard/_lib/services";
+import { CATEGORY_NO_IMAGE_PLACEHOLDER } from "@/lib/categoryHelper";
 
 const PAGE_SIZE = 20;
 const TABS = [
@@ -19,6 +20,18 @@ const TABS = [
 
 const inp = "w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 focus:bg-white transition-all";
 const lbl = "block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5";
+
+const generateSlug = (val = "", maxLength = 255) =>
+  val
+    .toString()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)+/g, "")
+    .slice(0, maxLength)
+    .replace(/-+$/, "");
 
 /* ─── Category View Modal ──────────────────────────────────────────── */
 function CategoryViewModal({ open, item, isSub, categories, onClose }) {
@@ -43,11 +56,15 @@ function CategoryViewModal({ open, item, isSub, categories, onClose }) {
         <div className="p-6">
           <div className="flex items-start gap-6">
             <div className="w-32 h-32 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center shadow-sm">
-              {item.image_url ? (
-                <img src={item.image_url} alt={item.name} className="w-full h-full object-cover" />
-              ) : (
-                <ImageIcon size={32} className="text-slate-300" />
-              )}
+              <img
+                src={item.image_url || CATEGORY_NO_IMAGE_PLACEHOLDER}
+                alt={item.name}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = CATEGORY_NO_IMAGE_PLACEHOLDER;
+                }}
+                className="w-full h-full object-cover"
+              />
             </div>
             
             <div className="flex-1 pt-2 min-w-0">
@@ -90,19 +107,22 @@ function CategoryForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
   const [slug, setSlug] = useState(initial.slug || "");
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState(initial.image_url || "");
+  const [removeImage, setRemoveImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleNameChange = (e) => {
     const val = e.target.value;
     setName(val);
-    if (!initial.slug) {
-      setSlug(val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''));
-    }
+    setSlug(generateSlug(val, 255));
   };
 
   const handleImage = (e) => {
     const f = e.target.files?.[0];
-    if (f) { setImage(f); setPreview(URL.createObjectURL(f)); }
+    if (f) {
+      setImage(f);
+      setPreview(URL.createObjectURL(f));
+      setRemoveImage(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -111,8 +131,14 @@ function CategoryForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
     try {
       const fd = new FormData();
       fd.append("name", name);
-      if (slug) fd.append("slug", slug);
-      if (image) fd.append("image", image);
+      const nextSlug = (slug || "").trim() || generateSlug(name, 255);
+      fd.append("slug", nextSlug);
+      if (image) {
+        fd.append("image", image);
+      } else if (removeImage) {
+        fd.append("remove_image", "true");
+        fd.append("image", "");
+      }
       await onSubmit(fd);
     } finally { setSubmitting(false); }
   };
@@ -129,7 +155,7 @@ function CategoryForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
           {preview && (
             <div className="relative w-24 h-24 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-sm">
               <img src={preview} alt="" className="w-full h-full object-cover" />
-              <button style={{cursor: 'pointer'}} type="button" onClick={() => { setImage(null); setPreview(""); }} className="absolute top-1 right-1 w-6 h-6 bg-white/90 text-red-500 hover:text-red-600 rounded-lg flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors"><X className="w-4 h-4" /></button>
+              <button style={{cursor: 'pointer'}} type="button" onClick={() => { setImage(null); setPreview(""); setRemoveImage(Boolean(initial.image_url)); }} className="absolute top-1 right-1 w-6 h-6 bg-white/90 text-red-500 hover:text-red-600 rounded-lg flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors"><X className="w-4 h-4" /></button>
             </div>
           )}
           <label className="flex flex-col items-center justify-center gap-2 w-full h-24 border-2 border-dashed border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 hover:border-blue-400 transition-colors group">
@@ -156,19 +182,22 @@ function SubCategoryForm({ initial = {}, categories = [], onSubmit, submitLabel 
   const [category, setCategory] = useState(initial.category?.id || initial.category || "");
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState(initial.image_url || "");
+  const [removeImage, setRemoveImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleNameChange = (e) => {
     const val = e.target.value;
     setName(val);
-    if (!initial.slug) {
-      setSlug(val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, ''));
-    }
+    setSlug(generateSlug(val, 50));
   };
 
   const handleImage = (e) => {
     const f = e.target.files?.[0];
-    if (f) { setImage(f); setPreview(URL.createObjectURL(f)); }
+    if (f) {
+      setImage(f);
+      setPreview(URL.createObjectURL(f));
+      setRemoveImage(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -182,8 +211,14 @@ function SubCategoryForm({ initial = {}, categories = [], onSubmit, submitLabel 
       const fd = new FormData();
       fd.append("name", name);
       fd.append("category", category);
-      if (slug) fd.append("slug", slug);
-      if (image) fd.append("image", image);
+      const nextSlug = (slug || "").trim() || generateSlug(name, 50);
+      fd.append("slug", nextSlug);
+      if (image) {
+        fd.append("image", image);
+      } else if (removeImage) {
+        fd.append("remove_image", "true");
+        fd.append("image", "");
+      }
       await onSubmit(fd);
     } finally { setSubmitting(false); }
   };
@@ -210,7 +245,7 @@ function SubCategoryForm({ initial = {}, categories = [], onSubmit, submitLabel 
           {preview && (
             <div className="relative w-24 h-24 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-sm">
               <img src={preview} alt="" className="w-full h-full object-cover" />
-              <button style={{cursor: 'pointer'}} type="button" onClick={() => { setImage(null); setPreview(""); }} className="absolute top-1 right-1 w-6 h-6 bg-white/90 text-red-500 hover:text-red-600 rounded-lg flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors"><X className="w-4 h-4" /></button>
+              <button style={{cursor: 'pointer'}} type="button" onClick={() => { setImage(null); setPreview(""); setRemoveImage(Boolean(initial.image_url)); }} className="absolute top-1 right-1 w-6 h-6 bg-white/90 text-red-500 hover:text-red-600 rounded-lg flex items-center justify-center shadow-sm backdrop-blur-sm transition-colors"><X className="w-4 h-4" /></button>
             </div>
           )}
           <label className="flex flex-col items-center justify-center gap-2 w-full h-24 border-2 border-dashed border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 hover:border-blue-400 transition-colors group">
@@ -276,13 +311,17 @@ export default function CategoriesPage() {
     } else {
       if (modal.mode === "edit") await subs.update(modal.item.slug, data);
       else { await subs.create(data); subs.setPage(1); }
+      await cats.mutate();
     }
   };
 
   const handleDelete = async () => {
     try {
       if (confirm.tab === "categories") await cats.remove(confirm.item.slug);
-      else await subs.remove(confirm.item.slug);
+      else {
+        await subs.remove(confirm.item.slug);
+        await cats.mutate();
+      }
       setConfirm({ open: false, item: null, tab: null });
     } catch (_) {
       // Error toast already fired by model hook's onError
@@ -331,9 +370,9 @@ export default function CategoriesPage() {
 
       <Modal open={modal.open} onClose={() => setModal({ open: false, mode: "create", item: null })} title={`${modal.mode === "edit" ? "Edit" : "Add"} ${tab === "categories" ? "Category" : "SubCategory"}`}>
         {tab === "categories" ? (
-          <CategoryForm initial={modal.mode === "edit" ? modal.item : {}} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
+          <CategoryForm key={`cat-${modal.mode}-${modal.item?.id ?? "new"}`} initial={modal.mode === "edit" ? modal.item : {}} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
         ) : (
-          <SubCategoryForm initial={modal.mode === "edit" ? modal.item : {}} categories={cats.data} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
+          <SubCategoryForm key={`sub-${modal.mode}-${modal.item?.id ?? "new"}`} initial={modal.mode === "edit" ? modal.item : {}} categories={cats.data} onSubmit={handleSave} submitLabel={modal.mode === "edit" ? "Update" : "Create"} />
         )}
       </Modal>
 

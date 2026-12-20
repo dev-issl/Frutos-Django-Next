@@ -507,7 +507,7 @@ class Coupon(models.Model):
         Validate if the coupon can be applied to the given cart
         
         Args:
-            cart_items: List of cart items, each having 'quantity' and 'product' attributes
+            cart_items: List of cart items, each having 'quantity' and optional 'product' attributes
             user: User instance for user-specific validations (optional)
             cart_total: Total cart amount for cart total discount validation (optional)
             
@@ -525,73 +525,104 @@ class Coupon(models.Model):
                 return False, f"This coupon is not yet valid. It becomes active on {self.valid_from.strftime('%Y-%m-%d %H:%M')}."
             elif now > self.expires_at:
                 return False, "This coupon has expired."
+
+        # Check usage limit
+        if self.usage_limit is not None and self.used_count >= self.usage_limit:
+            return False, "This coupon has reached its maximum usage limit."
+
         # Check target user type if specified
         if self.target_user_type:
-            if user is None:
-                return False, f"User authentication is required to use this coupon."
-            if user.user_type != self.target_user_type:
-                return False, f"This coupon is only valid for {self.target_user_type} users."
-                
-        # Calculate total quantity in cart
-        total_quantity = sum(item.get('quantity', 0) for item in cart_items)
-        
+            if user is None or not getattr(user, 'is_authenticated', True):
+                return False, "Please sign in to use this coupon."
+            normalized_target = str(self.target_user_type).strip().upper()
+            if normalized_target == 'WHOLESALE':
+                normalized_target = 'WHOLESALER'
+            actual_type = str(getattr(user, 'user_type', '') or '').strip().upper()
+            if not actual_type and user.__class__.__name__ == 'WholesaleUser':
+                actual_type = 'WHOLESALER'
+            if actual_type == 'WHOLESALE':
+                actual_type = 'WHOLESALER'
+            if actual_type != normalized_target:
+                label_map = {
+                    'CUSTOMER': 'normal customer',
+                    'WHOLESALER': 'wholesale',
+                    'RESTAURANT': 'restaurant',
+                }
+                label = label_map.get(normalized_target, normalized_target.lower())
+                return False, f"This coupon is only valid for {label} accounts."
+
+        # Check applicable products restriction (if any products are attached)
+        applicable_ids = set()
+        if self.pk:
+            applicable_ids = {str(pid) for pid in self.applicable_products.values_list('id', flat=True)}
+
+        if applicable_ids:
+            qualifying_items = []
+            for item in (cart_items or []):
+                prod = item.get('product')
+                prod_id = str(getattr(prod, 'id', prod) or '')
+                if prod_id and prod_id in applicable_ids:
+                    qualifying_items.append(item)
+            if not qualifying_items:
+                return False, "This coupon does not apply to the items in your cart."
+            total_quantity = sum(int(item.get('quantity', 0) or 0) for item in qualifying_items)
+        else:
+            total_quantity = sum(int(item.get('quantity', 0) or 0) for item in (cart_items or []))
+
         # Type-specific validations
         if self.type == self.CouponType.PRODUCT_DISCOUNT:
-            # PRODUCT_DISCOUNT: Apply to product subtotal
-            # Basic quantity check for any product discount
             if total_quantity < self.min_quantity_required:
-                return False, f"You need at least {self.min_quantity_required} items in your cart to use this product discount coupon."
+                return False, f"You need at least {self.min_quantity_required} qualifying item(s) in your cart to use this coupon."
             
         elif self.type == self.CouponType.MIN_PRODUCT_QUANTITY:
-            # MIN_PRODUCT_QUANTITY: Check total items in cart
             if total_quantity < self.min_quantity_required:
                 return False, f"This coupon requires at least {self.min_quantity_required} products in your cart. You currently have {total_quantity} items."
         
         elif self.type == self.CouponType.SHIPPING_DISCOUNT:
-            # SHIPPING_DISCOUNT: Only apply to shipping amount
-            # Check if minimum quantity is met for shipping discount eligibility
             if total_quantity < self.min_quantity_required:
                 return False, f"You need at least {self.min_quantity_required} items in your cart to qualify for shipping discount. You currently have {total_quantity} items."
         
         elif self.type == self.CouponType.CART_TOTAL_DISCOUNT:
-            # CART_TOTAL_DISCOUNT: Check minimum cart total requirement
             if cart_total is None:
                 return False, "Cart total is required to validate this coupon."
             
             if self.min_cart_total and float(cart_total) < float(self.min_cart_total):
-                from utils.currency import format_bdt
-                return False, f"This coupon requires a minimum cart total of {format_bdt(self.min_cart_total, True)}. Your current total is {format_bdt(cart_total, True)}."
+                return False, f"This coupon requires a minimum cart total of €{float(self.min_cart_total):.2f}. Your current total is €{float(cart_total):.2f}."
             
-            # Also check minimum quantity if specified
             if total_quantity < self.min_quantity_required:
                 return False, f"You need at least {self.min_quantity_required} items in your cart to use this coupon."
         
         elif self.type == self.CouponType.FIRST_TIME_USER:
-            # FIRST_TIME_USER: Check if user has no previous orders
-            if user is None:
-                return False, "User authentication is required for this coupon."
+            if user is None or not getattr(user, 'is_authenticated', True):
+                return False, "Please sign in to use this first-time customer coupon."
             
-            if user.orders.filter(status__in=['PROCESSING', 'SHIPPED', 'DELIVERED']).exists():
+            if user.__class__.__name__ == 'WholesaleUser':
+                has_previous = Order.objects.filter(
+                    wholesale_user=user,
+                    status__in=['PROCESSING', 'SHIPPED', 'DELIVERED']
+                ).exists()
+            else:
+                has_previous = user.orders.filter(
+                    status__in=['PROCESSING', 'SHIPPED', 'DELIVERED']
+                ).exists()
+            if has_previous:
                 return False, "This coupon is only available for first-time customers."
             
-            # Also check minimum quantity if specified
             if total_quantity < self.min_quantity_required:
                 return False, f"You need at least {self.min_quantity_required} items in your cart to use this first-time user coupon."
         
         elif self.type == self.CouponType.USER_SPECIFIC:
-            # USER_SPECIFIC: Check if user is in eligible users list
-            if user is None:
-                return False, "User authentication is required for this coupon."
+            if user is None or not getattr(user, 'is_authenticated', True):
+                return False, "Please sign in to use this coupon."
             
-            if not self.eligible_users.filter(id=user.id).exists():
+            if user.__class__.__name__ == 'WholesaleUser' or not self.eligible_users.filter(id=user.id).exists():
                 return False, "This coupon is not available for your account."
             
-            # Also check minimum quantity if specified
             if total_quantity < self.min_quantity_required:
                 return False, f"You need at least {self.min_quantity_required} items in your cart to use this coupon."
         
         # If all validations pass
-        return True, "Coupon is valid and can be applied."
+        return True, "Coupon applied successfully."
     
     def calculate_discount(self, cart_total, shipping_cost=0):
         """

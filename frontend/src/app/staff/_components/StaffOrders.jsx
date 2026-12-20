@@ -334,8 +334,8 @@ function TrackOrdersSection({ profile }) {
                   </div>
                 )}
 
-                {/* Invoice Links - Hidden for Wholesale */}
-                {!viewItem.is_wholesale_order && (
+                {/* Invoice Links - Hidden for Internal Wholesale */}
+                {!(viewItem.is_wholesale_order && !["RESTAURANT", "EXTERNAL_WHOLESALE"].includes(String(viewItem.user_type || "").toUpperCase())) && (
                   <div className="flex flex-wrap gap-3 pt-4 justify-end">
                     <Link href={`/dashboard/orders/${viewItem.order_number}/invoice`} className="flex items-center gap-2 px-5 py-2.5 text-sm font-bold border border-slate-200 rounded-xl text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm">
                       <FileText className="w-4 h-4 text-blue-600" /> Print A4 Invoice

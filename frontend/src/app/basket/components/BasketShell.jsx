@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useCart } from '@/app/context/CartContext'
 import { useAuth } from '@/app/context/AuthContext'
+import { useSafeSession } from '@/lib/useSafeSession'
 import BasketHero from './BasketHero'
 import BasketItemList from './BasketItemList'
 import OrderSummary from './OrderSummary'
@@ -36,6 +37,8 @@ function resolveProductImage(product) {
 
 function PromoCodeBar({ items, subtotal }) {
   const { promoState, setPromoState } = useCart()
+  const { authFetch, isAuthenticated } = useAuth()
+  const { data: session } = useSafeSession()
   const [promoCode, setPromoCode] = useState('')
   const [promoLoading, setPromoLoading] = useState(false)
   const [promoError, setPromoError] = useState('')
@@ -54,42 +57,90 @@ function PromoCodeBar({ items, subtotal }) {
         quantities[String(i.id)] = i.qty
       })
 
-      const res = await fetch(`${API_BASE}/products/promo/validate/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: trimmed,
-          product_ids: items.map((i) => String(i.id)),
-          quantities,
-          cart_total: subtotal,
-        }),
+      const bodyPayload = JSON.stringify({
+        code: trimmed,
+        product_ids: items.map((i) => String(i.id)),
+        quantities,
+        items: items.map((i) => ({
+          product: String(i.id),
+          quantity: i.qty,
+          price: Number(i.effectivePrice ?? i.price ?? 0),
+        })),
+        cart_total: subtotal,
       })
+
+      const validateUrl = `${API_BASE}/orders/coupons/validate/`
+      const wholesaleToken = session?.user?.accessToken
+      let res
+
+      if (wholesaleToken) {
+        res = await fetch(validateUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${wholesaleToken}`,
+          },
+          body: bodyPayload,
+        })
+      } else if (isAuthenticated && authFetch) {
+        res = await authFetch(validateUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyPayload,
+        })
+      } else {
+        res = await fetch(validateUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyPayload,
+        })
+      }
+
+      // If an expired/stale token caused 401 on a public coupon check, retry as guest
+      if (res.status === 401) {
+        res = await fetch(validateUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyPayload,
+        })
+      }
+
       const data = await res.json()
       if (data.valid) {
-        const applicableIds = data.applicable_product_ids || items.map((i) => String(i.id))
-        let discount
-        if (data.discount_type === 'FLAT') {
-          discount = Number(data.discount_amount)
-        } else {
-          discount = items.reduce((sum, item) => {
-            if (!applicableIds.includes(String(item.id))) return sum
-            const price = item.effectivePrice ?? item.price
-            return sum + price * item.qty * (Number(data.discount_percent) / 100)
-          }, 0)
-        }
+        const applicableIds = Array.isArray(data.applicable_product_ids)
+          ? data.applicable_product_ids
+          : []
+        const hasRestriction = applicableIds.length > 0
+        const qualifyingSubtotal = items.reduce((sum, item) => {
+          if (hasRestriction && !applicableIds.includes(String(item.id))) return sum
+          const price = item.effectivePrice ?? item.price
+          return sum + price * item.qty
+        }, 0)
+
+        const rawFlat = Number(
+          data.flat_discount_amount ?? data.coupon?.discount_amount ?? data.discount_amount ?? 0
+        )
+        const discount =
+          data.discount_type === 'FLAT'
+            ? Math.min(qualifyingSubtotal, rawFlat)
+            : qualifyingSubtotal * (Number(data.discount_percent || 0) / 100)
 
         setPromoState({
-          code: trimmed.toUpperCase(),
-          discount_percent: Number(data.discount_percent),
-          discount_type: data.discount_type,
+          code: (data.coupon?.code || trimmed).toUpperCase(),
+          coupon_type: data.coupon_type || data.coupon?.type || 'PRODUCT_DISCOUNT',
+          discount_percent: Number(data.discount_percent || 0),
+          discount_type: data.discount_type || 'PERCENT',
           applicable_product_ids: applicableIds,
-          flat_discount_amount: data.discount_type === 'FLAT' ? Number(data.discount_amount) : 0,
+          flat_discount_amount: data.discount_type === 'FLAT' ? rawFlat : 0,
           discount_amount: discount,
-          min_quantity_required: data.coupon?.min_quantity_required || 1,
+          min_quantity_required: Number(
+            data.min_quantity_required || data.coupon?.min_quantity_required || 1
+          ),
+          min_cart_total: Number(data.min_cart_total || data.coupon?.min_cart_total || 0),
           message: data.message,
         })
       } else {
-        setPromoError(data.message || 'Invalid promo code.')
+        setPromoError(data.message || data.detail || 'Invalid promo code.')
       }
     } catch {
       setPromoError('Could not validate code. Please try again.')

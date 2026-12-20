@@ -32,17 +32,17 @@ function parseNutritionRows(raw) {
 
 function InfoBlock({ label, value }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col min-w-0">
       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">{label}</span>
-      <span className="text-sm font-semibold text-slate-800">{value || "N/A"}</span>
+      <span className="text-sm font-semibold text-slate-800 break-words">{value || "N/A"}</span>
     </div>
   );
 }
 
 function Section({ title, children, className = "", icon }) {
   return (
-    <div className={`bg-white rounded-2xl border border-slate-100 p-5 shadow-sm ${className}`}>
-      <h4 className="text-sm font-bold text-slate-800 border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
+    <div className={`bg-white rounded-2xl border border-slate-200/70 p-4 sm:p-5 shadow-sm ${className}`}>
+      <h4 className="text-xs sm:text-sm font-bold text-slate-800 border-b border-slate-100 pb-2.5 mb-3.5 flex items-center gap-2 uppercase tracking-wider">
         {icon && <span className="text-indigo-500">{icon}</span>}
         {title}
       </h4>
@@ -65,53 +65,49 @@ export default function ProductView({ item, stores }) {
   if (!item) return null;
 
   return (
-    <div className="space-y-6 pb-2">
+    <div className="space-y-4 sm:space-y-5 pb-2">
       {/* Header Section */}
-      <div className="bg-gradient-to-br from-white to-slate-50 rounded-2xl border border-slate-100 p-6 shadow-sm flex flex-col md:flex-row gap-8">
-        <div className="w-full md:w-48 shrink-0">
+      <div className="bg-gradient-to-br from-white to-slate-50 rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row gap-4 sm:gap-5 items-start">
+        <div className="w-full sm:w-44 shrink-0">
           {item.thumbnail_url ? (
-            <img src={item.thumbnail_url} alt={item.name} className="w-full aspect-square object-cover rounded-xl border border-slate-200 shadow-md" />
+            <img src={item.thumbnail_url} alt={item.name} className="w-full aspect-[16/10] object-cover rounded-xl border border-slate-200 shadow-sm" />
           ) : (
-            <div className="w-full aspect-square rounded-xl bg-slate-100 flex items-center justify-center border border-slate-200 shadow-inner">
+            <div className="w-full aspect-[16/10] rounded-xl bg-slate-100 flex items-center justify-center border border-slate-200 shadow-inner">
               <span className="text-xs font-medium text-slate-400 uppercase tracking-wider">No Image</span>
             </div>
           )}
         </div>
-        <div className="flex-1 flex flex-col justify-center">
-          <div className="flex items-start justify-between gap-4 mb-4">
-            <div>
-              <div className="flex items-center gap-2 mb-2">
-                <StatusBadge active={item.is_active} />
-                {item.badge && (
-                  <span className="px-2.5 py-1 bg-indigo-50 text-indigo-600 border border-indigo-100 rounded-full text-[11px] font-bold uppercase tracking-wide">
-                    {item.badge}
-                  </span>
-                )}
-              </div>
-              <h2 className="text-2xl font-black text-slate-900 mb-2 leading-tight">
-                {item.name}
-                {item.variant && <span className="ml-2 text-sm px-2 py-1 bg-slate-100 text-slate-500 rounded font-bold align-middle tracking-widest uppercase">{item.variant}</span>}
-              </h2>
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                <span className="px-2 py-1 bg-white border border-slate-200 rounded-md shadow-sm">{item.category?.name || 'Uncategorized'}</span>
-                <span className="px-2 py-1 bg-white border border-slate-200 rounded-md shadow-sm text-amber-600 font-semibold">
-                  ★ {item.rating ? `${Number(item.rating).toFixed(1)} (${item.review_count})` : "New"}
-                </span>
-                <span className="px-2 py-1 bg-white border border-slate-200 rounded-md shadow-sm text-slate-600 font-semibold">
-                  Stock: {item.is_unlimited_stock ? "∞ Unlimited" : (item.stock || 0)}
-                </span>
-              </div>
-            </div>
+        <div className="flex-1 min-w-0 flex flex-col justify-center">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <StatusBadge active={item.is_active} />
+            {item.badge && (
+              <span className="px-2.5 py-1 bg-indigo-50 text-indigo-600 border border-indigo-100 rounded-full text-[11px] font-bold uppercase tracking-wide">
+                {item.badge}
+              </span>
+            )}
+          </div>
+          <h2 className="text-xl sm:text-2xl font-black text-slate-900 mb-2 leading-tight break-words">
+            {item.name}
+            {item.variant && <span className="ml-2 text-xs px-2 py-0.5 bg-slate-100 text-slate-600 rounded font-bold align-middle tracking-widest uppercase">{item.variant}</span>}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500">
+            <span className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg shadow-xs">{item.category?.name || 'Uncategorized'}</span>
+            <span className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg shadow-xs text-amber-600 font-semibold">
+              ★ {item.rating ? `${Number(item.rating).toFixed(1)} (${item.review_count})` : "New"}
+            </span>
+            <span className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg shadow-xs text-slate-700 font-semibold">
+              Stock: {item.is_unlimited_stock ? "∞ Unlimited" : (item.stock || 0)}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Two Column Layout for Details */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {/* Pricing Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         
         {/* Retail Pricing Section */}
         <Section title="Retail Information" className="bg-blue-50/30 border-blue-100">
-          <div className="grid grid-cols-2 gap-y-6 gap-x-4">
+          <div className="grid grid-cols-2 gap-y-4 gap-x-3">
             <InfoBlock label="Regular Price" value={`€${Number(item.price).toLocaleString()}`} />
             <InfoBlock label="Sale Price" value={item.discount_price ? `€${Number(item.discount_price).toLocaleString()}` : "N/A"} />
             <InfoBlock label="Display Unit" value={item.unit} />
@@ -121,7 +117,7 @@ export default function ProductView({ item, stores }) {
 
         {/* Internal Wholesale Pricing Section */}
         <Section title="Internal Wholesale" className="bg-amber-50/30 border-amber-100">
-          <div className="grid grid-cols-2 gap-y-6 gap-x-4">
+          <div className="grid grid-cols-2 gap-y-4 gap-x-3">
             <InfoBlock label="Internal Price" value={item.wholesale_price ? `€${Number(item.wholesale_price).toLocaleString()}` : "N/A"} />
             <InfoBlock label="Internal Sale Price" value={item.wholesale_discount_price ? `€${Number(item.wholesale_discount_price).toLocaleString()}` : "N/A"} />
             <InfoBlock label="Internal Unit" value={item.wholesale_unit || "N/A"} />
@@ -131,8 +127,8 @@ export default function ProductView({ item, stores }) {
         </Section>
 
         {/* External Wholesale Pricing Section */}
-        <Section title="External Wholesale" className="bg-emerald-50/30 border-emerald-100">
-          <div className="grid grid-cols-2 gap-y-6 gap-x-4">
+        <Section title="External Wholesale" className="bg-emerald-50/30 border-emerald-100 sm:col-span-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-4 gap-x-3">
             <InfoBlock label="External Price" value={item.restaurant_price ? `€${Number(item.restaurant_price).toLocaleString()}` : "N/A"} />
             <InfoBlock label="External Sale Price" value={item.restaurant_discount_price ? `€${Number(item.restaurant_discount_price).toLocaleString()}` : "N/A"} />
             <InfoBlock label="External Unit" value={item.restaurant_unit || "N/A"} />
@@ -142,10 +138,10 @@ export default function ProductView({ item, stores }) {
         </Section>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="md:col-span-2 space-y-6">
+      <div className="space-y-4">
+        <div className="space-y-4">
           <Section title="General Details">
-            <div className="grid grid-cols-2 gap-y-6 gap-x-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-4">
               <InfoBlock label="Product Slug" value={item.slug} />
               <InfoBlock label="Origin Country" value={item.origin} />
               <InfoBlock label="Brand" value={item.brand?.name} />
@@ -326,7 +322,7 @@ export default function ProductView({ item, stores }) {
           )}
         </div>
 
-        <div className="space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Section title="Variants & Options">
             {(item.colors?.length > 0 || item.sizes?.length > 0 || item.variant) ? (
               <div className="space-y-5">

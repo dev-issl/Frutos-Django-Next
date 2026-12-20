@@ -449,7 +449,7 @@ function WholesaleInvoice({ order, items, total, storeName, allProducts = [] }) 
                                 }`}
                                 style={{ minHeight: "30px" }}
                               >
-                                {/* Name, Quantity, Class, Price all compact in one flow */}
+                                {/* Name, Quantity, Class (per-item price hidden for Internal Wholesale) */}
                                 <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1 py-0.5">
                                   <span
                                     className={`uppercase truncate ${
@@ -474,8 +474,8 @@ function WholesaleInvoice({ order, items, total, storeName, allProducts = [] }) 
                                         </span>
                                       )}
 
-                                      {/* Price */}
-                                      {priceStr && (
+                                      {/* Price — hidden for Internal Wholesale */}
+                                      {!isInternalWholesale && priceStr && (
                                         <span className="text-slate-900 font-black text-[10.5px] whitespace-nowrap">
                                           €{priceStr}
                                         </span>
@@ -506,14 +506,42 @@ function WholesaleInvoice({ order, items, total, storeName, allProducts = [] }) 
         </div>
 
         {/* Order Summary / Totals */}
-        <div className="flex justify-between items-center border-t-2 border-black pt-2 mt-4 text-xs font-bold">
-          <div className="text-slate-600">
-            Total Items: <span className="text-black">{items.length}</span>
-          </div>
-          <div className="text-right text-sm">
-            Total: <span className="text-black font-black">€{Number(total || order.total_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-          </div>
-        </div>
+        {(() => {
+          const itemsSum = items.reduce(
+            (sum, it) => sum + Number(it?.quantity || 0) * Number(it?.unit_price || 0),
+            0
+          );
+          const hasOrderTotal =
+            order?.total_amount !== null &&
+            order?.total_amount !== undefined &&
+            order?.total_amount !== "" &&
+            Number.isFinite(Number(order.total_amount));
+          const hasTotalProp =
+            total !== null &&
+            total !== undefined &&
+            total !== "" &&
+            Number.isFinite(Number(total));
+          const rawTotal = hasOrderTotal
+            ? Number(order.total_amount)
+            : hasTotalProp
+            ? Number(total)
+            : itemsSum;
+          const displayTotal = Math.round((Math.max(0, rawTotal) + Number.EPSILON) * 100) / 100;
+
+          return (
+            <div className="flex justify-between items-center border-t-2 border-black pt-2 mt-4 text-xs font-bold">
+              <div className="text-slate-600">
+                Total Items: <span className="text-black">{items.length}</span>
+              </div>
+              <div className="text-right text-sm">
+                Total:{" "}
+                <span className="text-black font-black">
+                  €{displayTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
 
       </div>
     </div>
@@ -565,15 +593,26 @@ export default function InvoicePage() {
     { revalidateOnFocus: false }
   );
 
-  const isWholesaleOrder = Boolean(
-    order?.is_wholesale_order ||
-    order?.user_type === "WHOLESALER" ||
-    order?.user_type === "RESTAURANT" ||
-    order?.wholesale_user_id
+  const isInternalWholesaleOrder = Boolean(
+    order && (() => {
+      const ut = String(order.user_type || order.wholesale_user_type || order.wholesale_user?.user_type || "").toUpperCase();
+      if (ut === "RESTAURANT" || ut === "EXTERNAL_WHOLESALE" || ut.includes("RESTAURANT") || ut.includes("EXTERNAL")) {
+        return false;
+      }
+      if (ut === "WHOLESALER" || ut === "INTERNAL_WHOLESALE" || ut === "WHOLESALE" || ut.includes("INTERNAL")) {
+        return true;
+      }
+      if (order.is_wholesale_order || order.wholesale_user_id) {
+        const ct = String(order.customer_type || order.shop_type || "").toUpperCase();
+        if (ct.includes("RESTAURANT") || ct.includes("EXTERNAL")) return false;
+        return true;
+      }
+      return false;
+    })()
   );
 
   const { data: productsRaw } = useSWR(
-    isWholesaleOrder ? "all-products-invoice" : null,
+    isInternalWholesaleOrder ? "all-products-invoice" : null,
     () => productsService.list({ page_size: 1000 }),
     { revalidateOnFocus: false }
   );
@@ -623,7 +662,7 @@ export default function InvoicePage() {
         jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
       };
 
-      if (invoiceType === "pos" && !order.is_wholesale_order) {
+      if (invoiceType === "pos" && !isInternalWholesaleOrder) {
          opt.jsPDF = { unit: 'mm', format: [80, 297], orientation: 'portrait' };
          opt.margin = 2;
       }
@@ -643,7 +682,7 @@ export default function InvoicePage() {
   const generateExportData = () => {
     let exportData = [];
     
-    if (isWholesaleOrder) {
+    if (isInternalWholesaleOrder) {
         const getWholesaleType = (o) => {
           const ut = (o?.user_type || o?.wholesale_user_type || o?.wholesale_user?.user_type || "").toUpperCase();
           if (ut === "RESTAURANT" || ut === "EXTERNAL_WHOLESALE" || ut.includes("RESTAURANT") || ut.includes("EXTERNAL")) {
@@ -726,26 +765,21 @@ export default function InvoicePage() {
             const ordered = orderedItemsMap[p.id] || orderedItemsMap[String(p.id)];
             const classVal = formatClass(p.variant || (ordered && ordered.size_name) || p.quality);
             const unitVal = cleanUnit(p.wholesale_unit || p.unit || (ordered && ordered.size_name) || "KG");
-            const priceVal = ordered ? (ordered.unit_price || p.wholesale_price || p.price) : (p.wholesale_price || p.price);
 
             return {
                 "#": index + 1,
                 "Category": p.category_name || p.category || "FRUTAS Y VERDURAS",
                 "Product Name": p.name || 'Unknown Product',
                 "Class": classVal || "—",
-                "Price": Number(priceVal || 0).toFixed(2),
                 "Order Qty": ordered ? ordered.quantity : "",
                 "Unit": ordered ? unitVal : "",
-                "Amount": ordered ? (ordered.quantity * Number(priceVal || 0)).toFixed(2) : ""
             };
         });
         
+        const exportTotal = Math.round((Math.max(0, Number(total)) + Number.EPSILON) * 100) / 100;
         exportData.push({});
-        exportData.push({ "Product Name": "Subtotal", "Amount": Number(subtotal).toFixed(2) });
-        if (shipping > 0) {
-            exportData.push({ "Product Name": "Shipping", "Amount": Number(shipping).toFixed(2) });
-        }
-        exportData.push({ "Product Name": "Total", "Amount": Number(total).toFixed(2) });
+        exportData.push({ "Product Name": "Total Items", "Order Qty": items.length });
+        exportData.push({ "Product Name": "Total", "Order Qty": `€${exportTotal.toFixed(2)}` });
         
     } else {
         exportData = items.map((item, index) => ({
@@ -850,8 +884,26 @@ export default function InvoicePage() {
   }
 
   const items = order.items || [];
-  const subtotal = Number(order.cart_subtotal || 0);
-  const total = Number(order.total_amount || 0);
+  const itemsTotal = items.reduce(
+    (sum, item) => sum + Number(item?.quantity || 0) * Number(item?.unit_price || 0),
+    0
+  );
+  const rawSubtotal = Number(order.cart_subtotal);
+  const subtotal =
+    order.cart_subtotal !== null &&
+    order.cart_subtotal !== undefined &&
+    order.cart_subtotal !== "" &&
+    Number.isFinite(rawSubtotal)
+      ? rawSubtotal
+      : itemsTotal;
+  const rawTotal = Number(order.total_amount);
+  const total =
+    order.total_amount !== null &&
+    order.total_amount !== undefined &&
+    order.total_amount !== "" &&
+    Number.isFinite(rawTotal)
+      ? rawTotal
+      : itemsTotal;
   const shipping = total - subtotal > 0 ? total - subtotal : 0;
 
   return (
@@ -862,8 +914,8 @@ export default function InvoicePage() {
           <ArrowLeft className="w-4 h-4" /> Back to Orders
         </Link>
         <div className="flex items-center gap-2">
-          {/* Format Toggle - Hidden for Wholesale */}
-          {!isWholesaleOrder && (
+          {/* Format Toggle - Hidden for Internal Wholesale */}
+          {!isInternalWholesaleOrder && (
             <div className="flex items-center border border-slate-200 rounded-md overflow-hidden">
               <button
                 onClick={() => setInvoiceType("a4")}
@@ -951,7 +1003,7 @@ export default function InvoicePage() {
 
       {/* Invoice Content */}
       <div id="invoice-print-area" className="w-full">
-        {isWholesaleOrder ? (
+        {isInternalWholesaleOrder ? (
           <WholesaleInvoice order={order} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} allProducts={allProducts} />
         ) : invoiceType === "pos" ? (
           <POSInvoice order={order} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} />

@@ -66,6 +66,7 @@ export default function CheckoutShell({
     clearCart,
     promoState,
     promoDiscount,
+    getShippingDiscount,
     discountedSubtotal,
   } = useCart()
 
@@ -204,7 +205,9 @@ export default function CheckoutShell({
     () => false
   )
 
-  const delivery = calcDeliveryFee(deliveryConfig, discountedSubtotal)
+  const rawDelivery = calcDeliveryFee(deliveryConfig, discountedSubtotal)
+  const shippingDiscount = getShippingDiscount ? getShippingDiscount(rawDelivery) : 0
+  const delivery = Math.max(0, rawDelivery - shippingDiscount)
   const total = discountedSubtotal + delivery
 
   function validateDeliveryFields() {
@@ -515,6 +518,7 @@ export default function CheckoutShell({
             subtotal={mounted ? subtotal : 0}
             promoState={mounted ? promoState : null}
             promoDiscount={mounted ? promoDiscount : 0}
+            shippingDiscount={mounted ? shippingDiscount : 0}
             discountedSubtotal={mounted ? discountedSubtotal : 0}
             delivery={mounted ? delivery : 0}
             total={mounted ? total : 0}

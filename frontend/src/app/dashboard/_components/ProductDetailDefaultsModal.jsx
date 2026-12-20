@@ -216,7 +216,12 @@ function DefaultsEditor({ initialData, onSave, onClose }) {
             />
           </div>
           <div>
-            <label className={labelCls}>Custom Photo (optional override)</label>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+              <label className={`${labelCls} mb-0`}>Custom Photo (optional override)</label>
+              <span className="text-[10.5px] font-semibold text-[#00694C] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                Recommended: 600 × 600 px (1:1)
+              </span>
+            </div>
             <div className="flex items-center gap-3">
               {promoImagePreview && (
                 <div className="relative">
@@ -330,7 +335,12 @@ function DefaultsEditor({ initialData, onSave, onClose }) {
             />
           </div>
           <div>
-            <label className={labelCls}>Custom Photo</label>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+              <label className={`${labelCls} mb-0`}>Custom Photo</label>
+              <span className="text-[10.5px] font-semibold text-[#00694C] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                Recommended: 800 × 450 px (16:9)
+              </span>
+            </div>
             <div className="flex items-center gap-3">
               {storyImagePreview && (
                 <div className="relative">

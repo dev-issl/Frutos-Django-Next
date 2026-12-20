@@ -118,6 +118,28 @@ class DisplayUnitSerializer(serializers.ModelSerializer):
         model = DisplayUnit
         fields = ['id', 'name', 'abbreviation', 'created_at']
 
+def _generate_unique_slug(model_cls, name, instance=None, max_length=255):
+    from django.utils.text import slugify
+    import uuid
+
+    base_slug = slugify(name or '')[:max_length].rstrip('-')
+    if not base_slug:
+        base_slug = f"{model_cls.__name__.lower()}-{uuid.uuid4().hex[:8]}"[:max_length]
+
+    unique_slug = base_slug
+    counter = 1
+    qs = model_cls.objects.all()
+    if instance and instance.pk:
+        qs = qs.exclude(pk=instance.pk)
+
+    while qs.filter(slug__iexact=unique_slug).exists():
+        suffix = f"-{counter}"
+        unique_slug = f"{base_slug[:max_length - len(suffix)].rstrip('-')}{suffix}"
+        counter += 1
+
+    return unique_slug
+
+
 class SubCategorySerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     category_name = serializers.CharField(source='category.name', read_only=True)
@@ -135,7 +157,8 @@ class SubCategorySerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         name = attrs.get('name', getattr(self.instance, 'name', None))
         category = attrs.get('category', getattr(self.instance, 'category', None))
-        slug = attrs.get('slug', getattr(self.instance, 'slug', None))
+        slug_provided = 'slug' in attrs
+        raw_slug = attrs.get('slug')
         
         if name and category:
             qs = SubCategory.objects.filter(name__iexact=name, category=category)
@@ -143,7 +166,16 @@ class SubCategorySerializer(serializers.ModelSerializer):
                 qs = qs.exclude(pk=self.instance.pk)
             if qs.exists():
                 raise serializers.ValidationError({"name": "this name is already exist"})
-                
+
+        name_changed = bool(self.instance and 'name' in attrs and attrs['name'] != self.instance.name)
+        if (slug_provided and not (raw_slug or '').strip()) or (
+            name_changed and (not slug_provided or raw_slug == self.instance.slug)
+        ):
+            attrs['slug'] = _generate_unique_slug(SubCategory, name, instance=self.instance, max_length=50)
+        elif not self.instance and not (raw_slug or '').strip():
+            attrs['slug'] = _generate_unique_slug(SubCategory, name, instance=None, max_length=50)
+
+        slug = attrs.get('slug', getattr(self.instance, 'slug', None))
         if slug:
             qs = SubCategory.objects.filter(slug__iexact=slug)
             if self.instance:
@@ -195,7 +227,8 @@ class CategorySerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         name = attrs.get('name', getattr(self.instance, 'name', None))
-        slug = attrs.get('slug', getattr(self.instance, 'slug', None))
+        slug_provided = 'slug' in attrs
+        raw_slug = attrs.get('slug')
 
         if name:
             qs = Category.objects.filter(name__iexact=name)
@@ -204,6 +237,15 @@ class CategorySerializer(serializers.ModelSerializer):
             if qs.exists():
                 raise serializers.ValidationError({"name": "this name is already exist"})
 
+        name_changed = bool(self.instance and 'name' in attrs and attrs['name'] != self.instance.name)
+        if (slug_provided and not (raw_slug or '').strip()) or (
+            name_changed and (not slug_provided or raw_slug == self.instance.slug)
+        ):
+            attrs['slug'] = _generate_unique_slug(Category, name, instance=self.instance, max_length=255)
+        elif not self.instance and not (raw_slug or '').strip():
+            attrs['slug'] = _generate_unique_slug(Category, name, instance=None, max_length=255)
+
+        slug = attrs.get('slug', getattr(self.instance, 'slug', None))
         if slug:
             qs = Category.objects.filter(slug__iexact=slug)
             if self.instance:

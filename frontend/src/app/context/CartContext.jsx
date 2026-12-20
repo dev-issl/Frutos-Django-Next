@@ -174,58 +174,83 @@ function cartReducer(state, action) {
         ),
       }
     }
+    case 'SET_PROMO':
+      return {
+        ...state,
+        promoState: typeof action.promo === 'function' ? action.promo(state.promoState) : action.promo,
+      }
     case 'HYDRATE':
-      return { ...state, items: action.items }
+      return {
+        ...state,
+        items: action.items ?? state.items,
+        promoState: action.promoState !== undefined ? action.promoState : state.promoState,
+        hydrated: true,
+      }
     case 'CLEAR_CART':
-      return { ...state, items: [] }
+      return { ...state, items: [], promoState: null }
     default:
       return state
   }
 }
 
 export function CartProvider({ children }) {
-  const [state, dispatch]             = useReducer(cartReducer, { items: [] })
+  const [state, dispatch]             = useReducer(cartReducer, { items: [], promoState: null, hydrated: false })
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [fulfillment, setFulfillment] = useState('delivery')
-  const [hydrated, setHydrated]       = useState(false)
 
-  // ── Promo state ────────────────────────────────────────────────────────────
-  // shape: { code, discount_percent, applicable_product_ids, discount_amount, message }
-  const [promoState, setPromoState]   = useState(null)
+  const hydrated = state.hydrated
+  const promoState = state.promoState
+  const setPromoState = (promo) => dispatch({ type: 'SET_PROMO', promo })
 
-  // ── Restore cart from localStorage on first mount ──────────────────────────
+  // ── Restore cart & promo from localStorage on first mount ──────────────────
   useEffect(() => {
+    let validItems = []
+    let validPromo = null
     try {
       const saved = localStorage.getItem('cart_items')
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          dispatch({ type: 'HYDRATE', items: parsed })
-        }
-      }
+      const parsedItems = saved ? JSON.parse(saved) : []
+      validItems = Array.isArray(parsedItems) ? parsedItems : []
+
+      const savedPromo = localStorage.getItem('cart_promo')
+      const parsedPromo = savedPromo ? JSON.parse(savedPromo) : null
+      validPromo = parsedPromo && parsedPromo.code && validItems.length > 0 ? parsedPromo : null
     } catch {}
-    setHydrated(true)
+    dispatch({ type: 'HYDRATE', items: validItems, promoState: validPromo })
   }, [])
 
-  // ── Persist to localStorage whenever items change (only after hydration) ───
+  // ── Persist to localStorage whenever items or promo change (only after hydration)
   useEffect(() => {
     if (hydrated) {
       localStorage.setItem('cart_items', JSON.stringify(state.items))
+      if (state.items.length === 0) {
+        localStorage.removeItem('cart_promo')
+      }
     }
   }, [state.items, hydrated])
+
+  useEffect(() => {
+    if (!hydrated) return
+    try {
+      if (promoState && promoState.code) {
+        localStorage.setItem('cart_promo', JSON.stringify(promoState))
+      } else {
+        localStorage.removeItem('cart_promo')
+      }
+    } catch {}
+  }, [promoState, hydrated])
 
   // ── Listen for cross-component clear cart events (e.g. logout) ─────────────
   useEffect(() => {
     function handleClear() {
       dispatch({ type: 'CLEAR_CART' })
-      setPromoState(null)
+      try { localStorage.removeItem('cart_promo') } catch {}
     }
     window.addEventListener('cart_clear', handleClear)
     return () => window.removeEventListener('cart_clear', handleClear)
   }, [])
 
   const totalItems = state.items.reduce((sum, i) => sum + i.qty, 0)
-  const subtotal   = state.items.reduce((sum, i) => sum + i.price * i.qty, 0)
+  const subtotal   = state.items.reduce((sum, i) => sum + (i.effectivePrice ?? i.price) * i.qty, 0)
 
   // ── Promo discount calculation ─────────────────────────────────────────────
   // applicable_product_ids = [] means coupon applies to ALL products
@@ -241,25 +266,38 @@ export function CartProvider({ children }) {
       )
     : []
 
-  // min_quantity check: only count qualifying items' qty
+  // min_quantity & min_cart_total checks
   const qualifyingQty = qualifyingItems.reduce((sum, i) => sum + i.qty, 0)
-  const promoStillValid = promoState
+  const qualifyingSubtotal = qualifyingItems.reduce(
+    (sum, item) => sum + (item.effectivePrice ?? item.price) * item.qty,
+    0
+  )
+  const meetsMinQty = promoState
     ? qualifyingQty >= (promoState.min_quantity_required || 1)
     : false
+  const meetsMinTotal = promoState
+    ? subtotal >= Number(promoState.min_cart_total || 0)
+    : false
+  const promoStillValid = Boolean(promoState && qualifyingItems.length > 0 && meetsMinQty && meetsMinTotal)
 
-  const promoDiscount = (promoState && promoStillValid)
+  const promoDiscount = (promoState && promoStillValid && promoState.coupon_type !== 'SHIPPING_DISCOUNT')
     ? (() => {
         if (promoState.discount_type === 'FLAT') {
-          // Flat: fixed amount, but only if qualifying items exist in cart
-          return qualifyingItems.length > 0 ? Number(promoState.flat_discount_amount || 0) : 0
+          return Math.min(qualifyingSubtotal, Number(promoState.flat_discount_amount || 0))
         }
-        // Percentage: sum discount across qualifying items only
-        return qualifyingItems.reduce((sum, item) => {
-          const price = item.effectivePrice ?? item.price
-          return sum + price * item.qty * (promoState.discount_percent / 100)
-        }, 0)
+        return qualifyingSubtotal * (Number(promoState.discount_percent || 0) / 100)
       })()
     : 0
+
+  function getShippingDiscount(deliveryFee) {
+    if (!promoState || !promoStillValid || promoState.coupon_type !== 'SHIPPING_DISCOUNT') return 0
+    const fee = Math.max(0, Number(deliveryFee || 0))
+    if (fee <= 0) return 0
+    if (promoState.discount_type === 'FLAT') {
+      return Math.min(fee, Number(promoState.flat_discount_amount || 0))
+    }
+    return Math.min(fee, fee * (Number(promoState.discount_percent || 0) / 100))
+  }
 
   const discountedSubtotal = Math.max(0, subtotal - promoDiscount)
 
@@ -274,6 +312,7 @@ export function CartProvider({ children }) {
   function clearCart() {
     dispatch({ type: 'CLEAR_CART' })
     setPromoState(null)
+    try { localStorage.removeItem('cart_promo') } catch {}
   }
 
   return (
@@ -292,7 +331,9 @@ export function CartProvider({ children }) {
       // ── Promo ──────────────────────────────────────────────────────────────
       promoState,
       setPromoState,
+      promoStillValid,
       promoDiscount,
+      getShippingDiscount,
       discountedSubtotal,
     }}>
       {children}

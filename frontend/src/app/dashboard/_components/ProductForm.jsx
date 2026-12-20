@@ -1,9 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, X, Upload, Loader2, ChevronDown, ChevronUp, Layers, Trash2, Sparkles } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Plus, X, Upload, Loader2, ChevronDown, ChevronUp, Layers, Trash2, Sparkles, Save } from "lucide-react";
 import SearchableSelect from "@/app/dashboard/_components/SearchableSelect";
 import { colorsService, sizesService } from "@/app/dashboard/_lib/services";
+import {
+  saveProductDraftSync,
+  saveDraftMedia,
+  clearDraftMedia,
+  hasProductDraftContent,
+} from "@/app/dashboard/_lib/productDraft";
 
 const TABS = [
   { id: "basic",       label: "Basic Info" },
@@ -108,7 +114,11 @@ const labelCls = "block text-xs font-bold text-slate-500 uppercase tracking-wide
 export default function ProductForm({
   initialValues, onSubmit, submitLabel = "Save",
   categories, brands, colors: propColors, sizes: propSizes, subcategories, stores, productClasses, displayUnits = [],
+  draftKey = null, initialDraft = null, draftSessionKey = 0, skipDraftFlushRef = null, onDraftStatusChange = null, onSaveDraft = null,
 }) {
+  const draftForm = !initialValues && initialDraft?.form ? initialDraft.form : null;
+  const draftMedia = !initialValues && initialDraft?.media ? initialDraft.media : null;
+
   const [form, setForm] = useState({
     name: "", slug: "", description: "", short_description: "",
     nutritional_info: "", nutrition_serving_size: "per 100g",
@@ -121,70 +131,91 @@ export default function ProductForm({
     restaurant_price: "", restaurant_discount_price: "", restaurant_unit: "", restaurant_minimum_purchase: "",
     minimum_purchase: "", tax_rate: "",
     stock: "", wholesale_stock: "", restaurant_stock: "", is_active: "true",
-    is_unlimited_stock: Boolean(initialValues?.is_unlimited_stock),
-    is_unlimited_wholesale_stock: Boolean(initialValues?.is_unlimited_wholesale_stock),
-    is_unlimited_restaurant_stock: Boolean(initialValues?.is_unlimited_restaurant_stock),
+    is_unlimited_stock: Boolean(initialValues?.is_unlimited_stock ?? draftForm?.is_unlimited_stock),
+    is_unlimited_wholesale_stock: Boolean(initialValues?.is_unlimited_wholesale_stock ?? draftForm?.is_unlimited_wholesale_stock),
+    is_unlimited_restaurant_stock: Boolean(initialValues?.is_unlimited_restaurant_stock ?? draftForm?.is_unlimited_restaurant_stock),
     weight: "", length: "", width: "", height: "",
     shop: "", stores: [], brand: "", category: "", sub_category: "", shipping_category: "",
     colors: [], sizes: [],
+    ...(draftForm || {}),
     ...initialValues,
-    short_description:      initialValues?.short_description      || "",
-    nutritional_info:       initialValues?.nutritional_info       || "",
-    nutrition_serving_size: initialValues?.nutrition_serving_size || "per 100g",
-    promo_card_title:       initialValues?.promo_card_title       || "",
-    shipping_info_title:    initialValues?.shipping_info_title    || "",
-    shipping_info:          initialValues?.shipping_info          || "",
-    return_policy_title:    initialValues?.return_policy_title    || "",
-    return_policy:          initialValues?.return_policy          || "",
-    farm_story_eyebrow:     initialValues?.farm_story_eyebrow     || "",
-    farm_story_title:       initialValues?.farm_story_title       || "",
-    farm_story_description: initialValues?.farm_story_description || "",
-    farm_story_cta_text:    initialValues?.farm_story_cta_text    || "",
-    farm_story_cta_url:     initialValues?.farm_story_cta_url     || "",
-    shop:              initialValues?.shop?.id               || initialValues?.shop               || "",
-    stores:            initialValues?.stores?.map(s => s.id || s) || stores?.map(s => s.id)       || [],
-    brand:             initialValues?.brand?.id              || initialValues?.brand              || "",
-    category:          initialValues?.category?.id           || initialValues?.category           || "",
-    sub_category:      initialValues?.sub_category?.id       || initialValues?.sub_category       || "",
-    shipping_category: initialValues?.shipping_category?.id  || initialValues?.shipping_category  || "",
-    colors:            initialValues?.colors?.map(c => c.id || c) || [],
-    sizes:             initialValues?.sizes?.map(s => s.id  || s) || [],
-    is_active:         String(initialValues?.is_active ?? true),
+    short_description:      initialValues?.short_description      ?? draftForm?.short_description      ?? "",
+    nutritional_info:       initialValues?.nutritional_info       ?? draftForm?.nutritional_info       ?? "",
+    nutrition_serving_size: initialValues?.nutrition_serving_size ?? draftForm?.nutrition_serving_size ?? "per 100g",
+    promo_card_title:       initialValues?.promo_card_title       ?? draftForm?.promo_card_title       ?? "",
+    shipping_info_title:    initialValues?.shipping_info_title    ?? draftForm?.shipping_info_title    ?? "",
+    shipping_info:          initialValues?.shipping_info          ?? draftForm?.shipping_info          ?? "",
+    return_policy_title:    initialValues?.return_policy_title    ?? draftForm?.return_policy_title    ?? "",
+    return_policy:          initialValues?.return_policy          ?? draftForm?.return_policy          ?? "",
+    farm_story_eyebrow:     initialValues?.farm_story_eyebrow     ?? draftForm?.farm_story_eyebrow     ?? "",
+    farm_story_title:       initialValues?.farm_story_title       ?? draftForm?.farm_story_title       ?? "",
+    farm_story_description: initialValues?.farm_story_description ?? draftForm?.farm_story_description ?? "",
+    farm_story_cta_text:    initialValues?.farm_story_cta_text    ?? draftForm?.farm_story_cta_text    ?? "",
+    farm_story_cta_url:     initialValues?.farm_story_cta_url     ?? draftForm?.farm_story_cta_url     ?? "",
+    shop:              initialValues?.shop?.id               || initialValues?.shop               || draftForm?.shop               || "",
+    stores:            initialValues?.stores?.map(s => s.id || s) ?? (Array.isArray(draftForm?.stores) ? draftForm.stores : (stores?.map(s => s.id) || [])),
+    brand:             initialValues?.brand?.id              || initialValues?.brand              || draftForm?.brand              || "",
+    category:          initialValues?.category?.id           || initialValues?.category           || draftForm?.category           || "",
+    sub_category:      initialValues?.sub_category?.id       || initialValues?.sub_category       || draftForm?.sub_category       || "",
+    shipping_category: initialValues?.shipping_category?.id  || initialValues?.shipping_category  || draftForm?.shipping_category  || "",
+    colors:            initialValues?.colors?.map(c => c.id || c) || (Array.isArray(draftForm?.colors) ? draftForm.colors : []),
+    sizes:             initialValues?.sizes?.map(s => s.id  || s) || (Array.isArray(draftForm?.sizes)  ? draftForm.sizes  : []),
+    is_active:         String(initialValues?.is_active ?? draftForm?.is_active ?? true),
   });
 
-  const [specs,            setSpecs]            = useState(initialValues?.specifications || []);
+  const [specs,            setSpecs]            = useState(
+    initialValues?.specifications || (!initialValues && Array.isArray(initialDraft?.specs) ? initialDraft.specs : [])
+  );
   const [highlights,       setHighlights]       = useState(
-    Array.isArray(initialValues?.highlights) ? initialValues.highlights : []
+    Array.isArray(initialValues?.highlights)
+      ? initialValues.highlights
+      : (!initialValues && Array.isArray(initialDraft?.highlights) ? initialDraft.highlights : [])
   );
-  const [nutritionRows,    setNutritionRows]    = useState(
-    () => parseInitialNutrition(initialValues?.nutritional_info)
-  );
+  const [nutritionRows,    setNutritionRows]    = useState(() => {
+    if (initialValues) return parseInitialNutrition(initialValues?.nutritional_info);
+    if (Array.isArray(initialDraft?.nutritionRows)) return initialDraft.nutritionRows;
+    return [];
+  });
   const [trustBadges,      setTrustBadges]      = useState(
-    Array.isArray(initialValues?.trust_badges) ? initialValues.trust_badges : []
+    Array.isArray(initialValues?.trust_badges)
+      ? initialValues.trust_badges
+      : (!initialValues && Array.isArray(initialDraft?.trustBadges) ? initialDraft.trustBadges : [])
   );
   const [farmStoryStats,   setFarmStoryStats]   = useState(
-    Array.isArray(initialValues?.farm_story_stats) ? initialValues.farm_story_stats : []
+    Array.isArray(initialValues?.farm_story_stats)
+      ? initialValues.farm_story_stats
+      : (!initialValues && Array.isArray(initialDraft?.farmStoryStats) ? initialDraft.farmStoryStats : [])
   );
-  const [promoImageFile,    setPromoImageFile]    = useState(null);
+  const [promoImageFile,    setPromoImageFile]    = useState(draftMedia?.promoImageFile || null);
   const [promoImagePreview, setPromoImagePreview] = useState(
-    initialValues?.promo_card_image_url || initialValues?.promo_card_image || ""
+    () => initialValues?.promo_card_image_url || initialValues?.promo_card_image || (draftMedia?.promoImageFile ? URL.createObjectURL(draftMedia.promoImageFile) : "")
   );
   const [promoImageRemoved, setPromoImageRemoved] = useState(false);
-  const [farmStoryImageFile,    setFarmStoryImageFile]    = useState(null);
+  const [farmStoryImageFile,    setFarmStoryImageFile]    = useState(draftMedia?.farmStoryImageFile || null);
   const [farmStoryImagePreview, setFarmStoryImagePreview] = useState(
-    initialValues?.farm_story_image_url || initialValues?.farm_story_image || ""
+    () => initialValues?.farm_story_image_url || initialValues?.farm_story_image || (draftMedia?.farmStoryImageFile ? URL.createObjectURL(draftMedia.farmStoryImageFile) : "")
   );
   const [farmStoryImageRemoved, setFarmStoryImageRemoved] = useState(false);
-  const [thumbnail,        setThumbnail]        = useState(null);
-  const [thumbnailPreview, setThumbnailPreview] = useState(initialValues?.thumbnail_url || "");
+  const [thumbnail,        setThumbnail]        = useState(draftMedia?.thumbnail || null);
+  const [thumbnailPreview, setThumbnailPreview] = useState(
+    () => initialValues?.thumbnail_url || (draftMedia?.thumbnail ? URL.createObjectURL(draftMedia.thumbnail) : "")
+  );
   const [thumbnailRemoved, setThumbnailRemoved] = useState(false);
-  const [additionalImages, setAdditionalImages] = useState([]);
+  const [thumbnailDims,    setThumbnailDims]    = useState(null);
+  const [additionalImages, setAdditionalImages] = useState(
+    Array.isArray(draftMedia?.additionalImages) ? draftMedia.additionalImages : []
+  );
   const [existingImages,   setExistingImages]   = useState(initialValues?.additional_images || []);
   const [removeImageIds,   setRemoveImageIds]   = useState([]);
   const [submitting,       setSubmitting]       = useState(false);
+  const [savingDraft,      setSavingDraft]      = useState(false);
   const [error,            setError]            = useState("");
-  const [showPhysical,     setShowPhysical]     = useState(false);
-  const [activeTab,        setActiveTab]        = useState("basic");
+  const [showPhysical,     setShowPhysical]     = useState(Boolean(!initialValues && initialDraft?.showPhysical));
+  const [activeTab,        setActiveTab]        = useState(
+    !initialValues && initialDraft?.activeTab && TABS.some(t => t.id === initialDraft.activeTab)
+      ? initialDraft.activeTab
+      : "basic"
+  );
 
   // Variants state & handlers
   const [variants, setVariants] = useState(() => {
@@ -210,8 +241,132 @@ export default function ProductForm({
         is_unlimited_restaurant_stock: Boolean(v.is_unlimited_restaurant_stock),
       }));
     }
+    if (!initialValues && Array.isArray(initialDraft?.variants)) {
+      return initialDraft.variants;
+    }
     return [];
   });
+
+  // Opt-in draft auto-save (active only when draftKey is passed on Add Product page)
+  const latestDraftRef = useRef(null);
+  const hasMountedDraftRef = useRef(false);
+  const hasEditedDraftRef = useRef(false);
+  const onDraftStatusChangeRef = useRef(onDraftStatusChange);
+
+  useEffect(() => {
+    onDraftStatusChangeRef.current = onDraftStatusChange;
+  }, [onDraftStatusChange]);
+
+  useEffect(() => {
+    if (!draftKey || initialValues) return;
+
+    const snapshot = {
+      form,
+      specs,
+      highlights,
+      nutritionRows,
+      trustBadges,
+      farmStoryStats,
+      variants,
+      activeTab,
+      showPhysical,
+      mediaMeta: {
+        hasThumbnail: Boolean(thumbnail),
+        additionalImagesCount: additionalImages.length,
+        hasPromoImage: Boolean(promoImageFile),
+        hasFarmStoryImage: Boolean(farmStoryImageFile),
+      },
+    };
+    const media = {
+      thumbnail,
+      additionalImages,
+      promoImageFile,
+      farmStoryImageFile,
+    };
+
+    latestDraftRef.current = { snapshot, media };
+
+    if (!hasMountedDraftRef.current) {
+      hasMountedDraftRef.current = true;
+      return;
+    }
+
+    hasEditedDraftRef.current = true;
+
+    const timer = window.setTimeout(() => {
+      if (skipDraftFlushRef?.current === draftSessionKey) return;
+      const saved = saveProductDraftSync(draftKey, snapshot);
+      if (saved) {
+        saveDraftMedia(draftKey, media);
+        onDraftStatusChangeRef.current?.({ hasDraft: true, savedAt: saved.updatedAt });
+      } else {
+        clearDraftMedia(draftKey);
+        onDraftStatusChangeRef.current?.({ hasDraft: false, savedAt: null });
+      }
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    draftKey,
+    initialValues,
+    draftSessionKey,
+    skipDraftFlushRef,
+    form,
+    specs,
+    highlights,
+    nutritionRows,
+    trustBadges,
+    farmStoryStats,
+    variants,
+    activeTab,
+    showPhysical,
+    thumbnail,
+    additionalImages,
+    promoImageFile,
+    farmStoryImageFile,
+  ]);
+
+  useEffect(() => {
+    if (!draftKey || initialValues) return;
+
+    const flushDraft = () => {
+      if (skipDraftFlushRef?.current === draftSessionKey) return;
+      if (!hasEditedDraftRef.current || !latestDraftRef.current) return;
+      const { snapshot, media } = latestDraftRef.current;
+      const saved = saveProductDraftSync(draftKey, snapshot);
+      if (saved) {
+        saveDraftMedia(draftKey, media);
+      }
+    };
+
+    window.addEventListener("beforeunload", flushDraft);
+    return () => {
+      window.removeEventListener("beforeunload", flushDraft);
+      flushDraft();
+    };
+  }, [draftKey, initialValues, draftSessionKey, skipDraftFlushRef]);
+
+  const handleManualSaveDraft = async () => {
+    if (!draftKey || !onSaveDraft) return;
+    const current = latestDraftRef.current;
+    if (!current || !hasProductDraftContent(current.snapshot)) {
+      onSaveDraft({ empty: true });
+      return;
+    }
+    setSavingDraft(true);
+    try {
+      const saved = saveProductDraftSync(draftKey, current.snapshot);
+      if (saved) {
+        await saveDraftMedia(draftKey, current.media);
+        onDraftStatusChangeRef.current?.({ hasDraft: true, savedAt: saved.updatedAt });
+        onSaveDraft({ saved });
+      } else {
+        onSaveDraft({ empty: true });
+      }
+    } finally {
+      setSavingDraft(false);
+    }
+  };
 
   const handleAddVariant = () => {
     const existingClasses = variants.map(v => (v.variant || "").trim().toLowerCase());
@@ -454,21 +609,24 @@ export default function ProductForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-4 pb-2">
+    <form onSubmit={handleSubmit} noValidate className="space-y-4 pb-2 w-full min-w-0">
 
       {/* Error */}
       {error && (
-        <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 break-words">
           {error}
         </div>
       )}
 
       {/* Tab nav */}
-      <div className="flex gap-1 flex-wrap mb-4" style={{ borderBottom: "2px solid #f1f5f9", paddingBottom: "0" }}>
+      <div
+        className="flex gap-1 overflow-x-auto sm:flex-wrap mb-4 -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ borderBottom: "2px solid #f1f5f9", paddingBottom: "0" }}
+      >
         {TABS.map(t => (
           <button key={t.id} type="button" onClick={() => setActiveTab(t.id)}
+            className="whitespace-nowrap shrink-0 px-3 py-2 sm:px-3.5"
             style={{
-              padding: "8px 14px",
               fontSize: "12px",
               fontWeight: "700",
               borderRadius: "8px 8px 0 0",
@@ -496,24 +654,24 @@ export default function ProductForm({
 
       {/* ── Tab: Basic Info ── */}
       {activeTab === "basic" && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <div className="min-w-0">
               <label className={labelCls}>Product Name <span className="text-red-500">*</span></label>
               <input required className={inputCls} value={form.name}
                 onChange={e => handleChange("name", e.target.value)} placeholder="e.g., Organic Apple" />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Slug</label>
               <input className={inputCls} value={form.slug}
                 onChange={e => handleChange("slug", e.target.value)} placeholder="auto-generated" />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Origin</label>
               <input className={inputCls} value={form.origin || ""}
                 onChange={e => handleChange("origin", e.target.value)} placeholder="e.g., Spain" />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Variant / Quality</label>
               <SearchableSelect
                 value={form.variant || ""}
@@ -523,17 +681,17 @@ export default function ProductForm({
                 className={inputCls}
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Badge Label</label>
               <input className={inputCls} value={form.badge || ""}
                 onChange={e => handleChange("badge", e.target.value)} placeholder="e.g., NEW, ORGANIC" />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Badge Color</label>
               <input className={inputCls} value={form.badge_color || ""}
                 onChange={e => handleChange("badge_color", e.target.value)} placeholder="e.g., bg-green-500" />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Status <span className="text-red-500">*</span></label>
               <SearchableSelect required value={form.is_active} onChange={v => handleChange("is_active", v)}
                 options={[{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }]} />
@@ -541,23 +699,23 @@ export default function ProductForm({
           </div>
 
           {/* Business */}
-          <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-3 border-t border-slate-100">
+            <div className="min-w-0">
               <label className={labelCls}>Store <span className="text-red-500">*</span></label>
               <SearchableSelect isMulti={true} required value={form.stores} onChange={v => handleChange("stores", v)}
                 placeholder="Select store(s)..." options={stores.map(s => ({ value: s.id, label: s.name }))} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Category</label>
               <SearchableSelect value={form.category} onChange={v => handleChange("category", v)}
                 placeholder="Select category..." options={categories.map(c => ({ value: c.id, label: c.name }))} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Sub Category</label>
               <SearchableSelect value={form.sub_category} onChange={v => handleChange("sub_category", v)}
                 placeholder="Select sub category..." options={subcategories.filter(sc => !form.category || sc.category === form.category).map(sc => ({ value: sc.id, label: sc.name }))} />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className={labelCls}>Shipping Category</label>
               <SearchableSelect value={form.shipping_category} onChange={v => handleChange("shipping_category", v)}
                 placeholder="Select shipping category..."
@@ -592,7 +750,7 @@ export default function ProductForm({
           </div>
 
           <div className="pt-4 border-t border-slate-100 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-semibold text-slate-700">Product Highlights (About This Product Bullets)</h4>
                 <p className="text-xs text-slate-400">Leave empty to inherit global defaults from Details Page Defaults.</p>
@@ -600,7 +758,7 @@ export default function ProductForm({
               <button
                 type="button"
                 onClick={() => setHighlights(prev => [...prev, ""])}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Highlight
               </button>
@@ -667,7 +825,7 @@ export default function ProductForm({
               </div>
             </div>
 
-            <div className="max-w-xs">
+            <div className="w-full sm:max-w-xs">
               <label className={labelCls}>Serving Basis</label>
               <input
                 value={form.nutrition_serving_size || ""}
@@ -679,7 +837,7 @@ export default function ProductForm({
 
             <div className="space-y-2">
               {nutritionRows.map((row, idx) => (
-                <div key={idx} className="grid grid-cols-[135px_1fr_1fr_auto] gap-2 items-center">
+                <div key={idx} className="grid grid-cols-1 sm:grid-cols-[135px_1fr_1fr_auto] gap-2 sm:items-center p-2.5 sm:p-0 rounded-lg sm:rounded-none bg-slate-50/70 sm:bg-transparent border border-slate-200/70 sm:border-0">
                   <select
                     value={row.icon || "leaf"}
                     onChange={e => setNutritionRows(prev => prev.map((r, i) => (i === idx ? { ...r, icon: e.target.value } : r)))}
@@ -704,7 +862,7 @@ export default function ProductForm({
                   <button
                     type="button"
                     onClick={() => setNutritionRows(prev => prev.filter((_, i) => i !== idx))}
-                    className="text-red-400 hover:text-red-600 cursor-pointer"
+                    className="justify-self-end sm:justify-self-auto text-red-400 hover:text-red-600 cursor-pointer p-1 sm:p-0"
                     aria-label="Remove nutrient"
                   >
                     <X className="w-4 h-4" />
@@ -736,11 +894,11 @@ export default function ProductForm({
             </div>
           )}
           {/* Retail Configuration */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-5">
             <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-4 flex items-center gap-2">
               <span className="w-2 h-2 bg-teal-500 rounded-full"></span> Customer
             </h4>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
               <div>
                 <label className={labelCls}>Price (€) <span className="text-red-500">*</span></label>
                 <input required type="number" step="0.01" min="0" className={inputCls}
@@ -794,11 +952,11 @@ export default function ProductForm({
           </div>
 
           {/* Internal Wholesale Configuration */}
-          <div className="bg-amber-50/50 border border-amber-200/60 rounded-xl p-5">
+          <div className="bg-amber-50/50 border border-amber-200/60 rounded-xl p-3.5 sm:p-5">
             <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-4 flex items-center gap-2">
               <span className="w-2 h-2 bg-amber-500 rounded-full"></span> Internal Wholesale
             </h4>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
               <div>
                 <label className={labelCls}>Internal Wholesale Price (€)</label>
                 <input type="number" step="0.01" min="0" className={inputCls}
@@ -851,11 +1009,11 @@ export default function ProductForm({
           </div>
 
           {/* External Wholesale Configuration */}
-          <div className="bg-emerald-50/50 border border-emerald-200/60 rounded-xl p-5 mt-4">
+          <div className="bg-emerald-50/50 border border-emerald-200/60 rounded-xl p-3.5 sm:p-5 mt-4">
             <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest mb-4 flex items-center gap-2">
               <span className="w-2 h-2 bg-emerald-500 rounded-full"></span> External Wholesale
             </h4>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
               <div>
                 <label className={labelCls}>External Wholesale Price (€)</label>
                 <input type="number" step="0.01" min="0" className={inputCls}
@@ -915,7 +1073,7 @@ export default function ProductForm({
               Physical dimensions (for shipping calculation)
             </button>
             {showPhysical && (
-              <div className="grid grid-cols-4 gap-3 mt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 mt-3">
                 {[["weight","Weight (kg)"],["length","Length (cm)"],["width","Width (cm)"],["height","Height (cm)"]].map(([k, l]) => (
                   <div key={k}>
                     <label className={labelCls}>{l}</label>
@@ -932,9 +1090,9 @@ export default function ProductForm({
       {/* ── Tab: Variants ── */}
       {activeTab === "variants" && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between bg-emerald-50/60 border border-emerald-100 rounded-xl p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-emerald-50/60 border border-emerald-100 rounded-xl p-4">
             <div>
-              <h4 className="text-sm font-bold text-emerald-950 flex items-center gap-2">
+              <h4 className="text-sm font-bold text-emerald-950 flex flex-wrap items-center gap-2">
                 <span>Product Variants & Quality Levels</span>
                 <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
                   {variants.length} configured
@@ -948,7 +1106,7 @@ export default function ProductForm({
             <button
               type="button"
               onClick={handleAddVariant}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00694C] hover:bg-[#004A3A] text-white text-xs font-bold rounded-lg shadow-sm transition-all whitespace-nowrap cursor-pointer"
+              className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#00694C] hover:bg-[#004A3A] text-white text-xs font-bold rounded-lg shadow-sm transition-all whitespace-nowrap cursor-pointer w-full sm:w-auto shrink-0"
             >
               <Plus className="w-4 h-4" /> Add Variant
             </button>
@@ -1016,7 +1174,7 @@ export default function ProductForm({
                       <h5 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
                         <span className="w-2 h-2 bg-teal-500 rounded-full"></span> Customer (Retail)
                       </h5>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         <div>
                           <label className={labelCls}>Price (€) <span className="text-red-500">*</span></label>
                           <input
@@ -1084,7 +1242,7 @@ export default function ProductForm({
                       <h5 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
                         <span className="w-2 h-2 bg-amber-500 rounded-full"></span> Internal Wholesale
                       </h5>
-                      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
                         <div>
                           <label className={labelCls}>Price (€)</label>
                           <input
@@ -1161,7 +1319,7 @@ export default function ProductForm({
                       <h5 className="text-xs font-black text-slate-700 uppercase tracking-wider mb-3 flex items-center gap-2">
                         <span className="w-2 h-2 bg-emerald-500 rounded-full"></span> External Wholesale
                       </h5>
-                      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
                         <div>
                           <label className={labelCls}>Price (€)</label>
                           <input
@@ -1253,38 +1411,76 @@ export default function ProductForm({
         <div className="space-y-5">
           {/* Thumbnail */}
           <div>
-            <label className={labelCls}>Thumbnail Image</label>
-            <div className="flex items-start gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className={`${labelCls} mb-0`}>Thumbnail Image</label>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#00694C] border border-emerald-200">
+                Recommended: 1200 × 750 px (16:10)
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mb-2.5">
+              Upload a <strong className="text-slate-700">1200 × 750 px (16:10 ratio)</strong> photo so it fits the Product Details page cleanly without cropping. (JPG, PNG, WEBP · Max 5MB)
+            </p>
+            <div className="flex flex-wrap items-start gap-3">
               {thumbnailPreview && !thumbnailRemoved && (
                 <div className="relative">
-                  <img src={thumbnailPreview} alt="thumb"
-                    className="w-24 h-24 rounded-lg object-cover border border-slate-200" />
+                  <img
+                    src={thumbnailPreview}
+                    alt="thumb"
+                    onLoad={(e) => {
+                      const { naturalWidth, naturalHeight } = e.currentTarget;
+                      if (naturalWidth && naturalHeight) {
+                        setThumbnailDims({ width: naturalWidth, height: naturalHeight });
+                      }
+                    }}
+                    className="w-36 aspect-[16/10] rounded-lg object-cover border border-slate-200"
+                  />
                   <button style={{cursor: 'pointer'}} type="button"
-                    onClick={() => { setThumbnail(null); setThumbnailPreview(""); setThumbnailRemoved(true); }}
+                    onClick={() => { setThumbnail(null); setThumbnailPreview(""); setThumbnailRemoved(true); setThumbnailDims(null); }}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 text-white rounded-full flex items-center justify-center">
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               )}
-              <label className="flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 rounded-md cursor-pointer hover:bg-slate-50 h-24 justify-center flex-col">
+              <label className="flex items-center gap-1.5 px-4 py-2 border border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-slate-50 h-[90px] justify-center flex-col">
                 <Upload className="w-5 h-5 text-slate-400" />
-                <span className="text-xs text-slate-400">Upload thumbnail</span>
+                <span className="text-xs font-medium text-slate-500">Upload thumbnail</span>
+                <span className="text-[10px] text-slate-400">1200 × 750 px (16:10)</span>
                 <input type="file" accept="image/*" className="hidden" onChange={e => {
                   const f = e.target.files?.[0];
-                  if (f) { setThumbnail(f); setThumbnailPreview(URL.createObjectURL(f)); setThumbnailRemoved(false); }
+                  if (f) { setThumbnail(f); setThumbnailPreview(URL.createObjectURL(f)); setThumbnailRemoved(false); setThumbnailDims(null); }
                 }} />
               </label>
             </div>
+            {thumbnailPreview && !thumbnailRemoved && thumbnailDims && (() => {
+              const ratio = thumbnailDims.width / thumbnailDims.height;
+              const isIdealRatio = Math.abs(ratio - 1.6) <= 0.12;
+              return (
+                <p className={`text-xs mt-2 font-medium ${isIdealRatio ? "text-emerald-700" : "text-amber-700"}`}>
+                  Uploaded size: {thumbnailDims.width} × {thumbnailDims.height} px
+                  {isIdealRatio
+                    ? " — fits the 16:10 Product Details frame without cropping."
+                    : " — ratio differs from 16:10 (1200 × 750 px); edges may be cropped on the Product Details page."}
+                </p>
+              );
+            })()}
           </div>
 
           {/* Additional images */}
           <div>
-            <label className={labelCls}>Additional Images</label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className={`${labelCls} mb-0`}>Additional Images</label>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#00694C] border border-emerald-200">
+                Recommended: 1200 × 750 px (16:10)
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mb-2.5">
+              Use the same <strong className="text-slate-700">1200 × 750 px (16:10)</strong> size for gallery photos so nothing gets cut off on the Product Details page.
+            </p>
             <div className="flex flex-wrap gap-2">
               {existingImages.map(img => (
                 <div key={img.id} className="relative">
                   <img src={img.image} alt=""
-                    className="w-20 h-20 rounded-lg object-cover border border-slate-200" />
+                    className="w-28 aspect-[16/10] rounded-lg object-cover border border-slate-200" />
                   <button style={{cursor: 'pointer'}} type="button"
                     onClick={() => { setExistingImages(prev => prev.filter(i => i.id !== img.id)); setRemoveImageIds(prev => [...prev, img.id]); }}
                     className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
@@ -1295,7 +1491,7 @@ export default function ProductForm({
               {additionalImages.map((f, i) => (
                 <div key={`n-${i}`} className="relative">
                   <img src={URL.createObjectURL(f)} alt=""
-                    className="w-20 h-20 rounded-lg object-cover border border-slate-200" />
+                    className="w-28 aspect-[16/10] rounded-lg object-cover border border-slate-200" />
                   <button style={{cursor: 'pointer'}} type="button"
                     onClick={() => setAdditionalImages(prev => prev.filter((_, j) => j !== i))}
                     className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center">
@@ -1303,9 +1499,10 @@ export default function ProductForm({
                   </button>
                 </div>
               ))}
-              <label className="w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-gray-400">
+              <label className="w-28 aspect-[16/10] flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:border-gray-400 px-1 text-center">
                 <Upload className="w-4 h-4 text-slate-400" />
-                <span className="text-[10px] text-slate-400 mt-1">Add more</span>
+                <span className="text-[10px] font-medium text-slate-500 mt-0.5">Add more</span>
+                <span className="text-[9px] text-slate-400">1200 × 750 px</span>
                 <input type="file" accept="image/*" multiple className="hidden"
                   onChange={e => setAdditionalImages(prev => [...prev, ...Array.from(e.target.files || [])])} />
               </label>
@@ -1322,9 +1519,9 @@ export default function ProductForm({
               </button>
             </div>
             {showAddColor && (
-              <div className="flex items-center gap-2 mb-2 p-2 border border-dashed border-gray-300 rounded-md">
+              <div className="flex flex-wrap items-center gap-2 mb-2 p-2 border border-dashed border-gray-300 rounded-md">
                 <input type="text" value={newColorName} onChange={e => setNewColorName(e.target.value)}
-                  placeholder="Color name" className="flex-1 px-2 py-1 text-xs border border-gray-300 rounded bg-white text-slate-800 focus:outline-none" />
+                  placeholder="Color name" className="flex-1 min-w-[140px] px-2 py-1 text-xs border border-gray-300 rounded bg-white text-slate-800 focus:outline-none" />
                 <input type="color" value={newColorHex} onChange={e => setNewColorHex(e.target.value)}
                   className="w-8 h-7 rounded cursor-pointer border-0 p-0" />
                 <button style={{cursor: 'pointer'}} type="button" onClick={handleAddColor} disabled={addingColor || !newColorName.trim()}
@@ -1362,9 +1559,9 @@ export default function ProductForm({
               </button>
             </div>
             {showAddSize && (
-              <div className="flex items-center gap-2 mb-2 p-2 border border-dashed border-gray-300 rounded-md">
+              <div className="flex flex-wrap items-center gap-2 mb-2 p-2 border border-dashed border-gray-300 rounded-md">
                 <input type="text" value={newSizeName} onChange={e => setNewSizeName(e.target.value)}
-                  placeholder="Size (e.g., XL, 42)" className="flex-1 px-2 py-1 text-xs border border-gray-300 rounded bg-white text-slate-800 focus:outline-none" />
+                  placeholder="Size (e.g., XL, 42)" className="flex-1 min-w-[140px] px-2 py-1 text-xs border border-gray-300 rounded bg-white text-slate-800 focus:outline-none" />
                 <button style={{cursor: 'pointer'}} type="button" onClick={handleAddSize} disabled={addingSize || !newSizeName.trim()}
                   className="px-2 py-1 text-xs bg-[#00694C] text-white rounded disabled:opacity-50">
                   {addingSize ? "..." : "Add"}
@@ -1394,26 +1591,26 @@ export default function ProductForm({
       {/* ── Tab: Specifications ── */}
       {activeTab === "specs" && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="text-xs text-slate-500">
               Key-value pairs shown on product page (e.g., Storage → Cool & dry).
             </p>
             <button style={{cursor: 'pointer'}} type="button"
               onClick={() => setSpecs(prev => [...prev, { name: "", value: "" }])}
-              className="text-xs border border-gray-300 rounded px-2 py-1 text-slate-600 hover:bg-slate-50 flex items-center gap-1">
+              className="self-start sm:self-auto text-xs border border-gray-300 rounded px-2.5 py-1.5 text-slate-600 hover:bg-slate-50 flex items-center gap-1 shrink-0">
               <Plus className="w-3 h-3" /> Add Row
             </button>
           </div>
           <div className="space-y-2">
             {specs.map((spec, i) => (
-              <div key={i} className="flex gap-2 items-center">
+              <div key={i} className="flex flex-col sm:flex-row gap-2 sm:items-center p-2.5 sm:p-0 rounded-lg sm:rounded-none bg-slate-50/70 sm:bg-transparent border border-slate-200/70 sm:border-0">
                 <input className={inputCls} placeholder="Name (e.g., Storage)" value={spec.name}
                   onChange={e => setSpecs(prev => prev.map((s, j) => j === i ? { ...s, name: e.target.value } : s))} />
                 <input className={inputCls} placeholder="Value (e.g., Cool & dry)" value={spec.value}
                   onChange={e => setSpecs(prev => prev.map((s, j) => j === i ? { ...s, value: e.target.value } : s))} />
                 <button style={{cursor: 'pointer'}} type="button"
                   onClick={() => setSpecs(prev => prev.filter((_, j) => j !== i))}
-                  className="text-red-400 hover:text-red-600 flex-shrink-0">
+                  className="self-end sm:self-auto text-red-400 hover:text-red-600 flex-shrink-0 p-1 sm:p-0">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -1433,8 +1630,8 @@ export default function ProductForm({
           </div>
 
           {/* 1. Hero Trust Strip */}
-          <div className="space-y-3 border border-slate-100 rounded-xl p-4 bg-slate-50/40">
-            <div className="flex items-center justify-between">
+          <div className="space-y-3 border border-slate-100 rounded-xl p-3.5 sm:p-4 bg-slate-50/40">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-semibold text-slate-800">Hero Trust Badges</h4>
                 <p className="text-xs text-slate-400">Up to 3 badges shown beneath the Add to Cart button.</p>
@@ -1443,7 +1640,7 @@ export default function ProductForm({
                 type="button"
                 disabled={trustBadges.length >= 3}
                 onClick={() => setTrustBadges(prev => [...prev, { icon: "leaf", text: "" }])}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer"
+                className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" /> Add Badge
               </button>
@@ -1451,7 +1648,7 @@ export default function ProductForm({
             {trustBadges.length > 0 ? (
               <div className="space-y-2">
                 {trustBadges.map((badge, idx) => (
-                  <div key={idx} className="grid grid-cols-[160px_1fr_auto] gap-2 items-center">
+                  <div key={idx} className="grid grid-cols-1 sm:grid-cols-[160px_1fr_auto] gap-2 sm:items-center p-2.5 sm:p-0 rounded-lg sm:rounded-none bg-white sm:bg-transparent border border-slate-200/70 sm:border-0">
                     <select
                       value={badge.icon || "leaf"}
                       onChange={e => setTrustBadges(prev => prev.map((b, i) => (i === idx ? { ...b, icon: e.target.value } : b)))}
@@ -1470,7 +1667,7 @@ export default function ProductForm({
                     <button
                       type="button"
                       onClick={() => setTrustBadges(prev => prev.filter((_, i) => i !== idx))}
-                      className="text-red-400 hover:text-red-600 cursor-pointer"
+                      className="justify-self-end sm:justify-self-auto text-red-400 hover:text-red-600 cursor-pointer p-1 sm:p-0"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1496,8 +1693,13 @@ export default function ProductForm({
                 />
               </div>
               <div>
-                <label className={labelCls}>Card Photo</label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                  <label className={`${labelCls} mb-0`}>Card Photo</label>
+                  <span className="text-[10.5px] font-semibold text-[#00694C] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                    Recommended: 600 × 600 px (1:1)
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
                   {promoImagePreview && (
                     <div className="relative">
                       <img src={promoImagePreview} alt="Promo card"
@@ -1636,8 +1838,13 @@ export default function ProductForm({
                 />
               </div>
               <div>
-                <label className={labelCls}>Story Photo</label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                  <label className={`${labelCls} mb-0`}>Story Photo</label>
+                  <span className="text-[10.5px] font-semibold text-[#00694C] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                    Recommended: 800 × 450 px (16:9)
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
                   {farmStoryImagePreview && (
                     <div className="relative">
                       <img src={farmStoryImagePreview} alt="Farm story"
@@ -1673,7 +1880,7 @@ export default function ProductForm({
             </div>
 
             <div className="space-y-2 pt-2 border-t border-slate-200/70">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className={`${labelCls} mb-0`}>Story Stats (up to 3)</label>
                 <button
                   type="button"
@@ -1687,7 +1894,7 @@ export default function ProductForm({
               {farmStoryStats.length > 0 ? (
                 <div className="space-y-2">
                   {farmStoryStats.map((st, idx) => (
-                    <div key={idx} className="grid grid-cols-[150px_110px_1fr_auto] gap-2 items-center">
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[150px_110px_1fr_auto] gap-2 lg:items-center p-2.5 lg:p-0 rounded-lg lg:rounded-none bg-white lg:bg-transparent border border-slate-200/70 lg:border-0">
                       <select
                         value={st.icon || "sprout"}
                         onChange={e => setFarmStoryStats(prev => prev.map((s, i) => (i === idx ? { ...s, icon: e.target.value } : s)))}
@@ -1707,12 +1914,12 @@ export default function ProductForm({
                         value={st.label || ""}
                         onChange={e => setFarmStoryStats(prev => prev.map((s, i) => (i === idx ? { ...s, label: e.target.value } : s)))}
                         placeholder="Local Farmers"
-                        className={`${inputCls} text-xs py-2`}
+                        className={`${inputCls} text-xs py-2 sm:col-span-2 lg:col-span-1`}
                       />
                       <button
                         type="button"
                         onClick={() => setFarmStoryStats(prev => prev.filter((_, i) => i !== idx))}
-                        className="text-red-400 hover:text-red-600 cursor-pointer"
+                        className="justify-self-end lg:justify-self-auto text-red-400 hover:text-red-600 cursor-pointer p-1 lg:p-0 sm:col-span-2 lg:col-span-1"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1728,8 +1935,8 @@ export default function ProductForm({
       )}
 
       {/* Submit + tab dots */}
-      <div className="flex justify-between items-center pt-3" style={{ borderTop: "1px solid #f1f5f9" }}>
-        <div className="flex gap-1.5">
+      <div className="flex flex-col-reverse sm:flex-row sm:justify-between items-stretch sm:items-center gap-3 pt-4" style={{ borderTop: "1px solid #f1f5f9" }}>
+        <div className="flex justify-center sm:justify-start gap-1.5">
           {TABS.map(t => (
             <button key={t.id} type="button" onClick={() => setActiveTab(t.id)}
               style={{
@@ -1745,17 +1952,31 @@ export default function ProductForm({
             />
           ))}
         </div>
-        <button 
-          style={{cursor: submitting ? 'not-allowed' : 'pointer'}} 
-          type="submit" 
-          disabled={submitting} 
-          className="flex items-center gap-2 bg-[#00694C] hover:bg-[#004A3A] disabled:bg-slate-400 text-white px-6 py-2.5 rounded-xl font-medium shadow-md transition-colors"
-        >
-          <div className="flex items-center gap-2">
-            {submitting && <Loader2 size={16} className="animate-spin" />}
-            {submitting ? "Saving..." : submitLabel}
-          </div>
-        </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          {draftKey && onSaveDraft && (
+            <button
+              style={{ cursor: savingDraft || submitting ? "not-allowed" : "pointer" }}
+              type="button"
+              onClick={handleManualSaveDraft}
+              disabled={savingDraft || submitting}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white hover:bg-amber-50 border border-amber-300 text-amber-800 disabled:opacity-50 px-5 py-2.5 rounded-xl font-medium shadow-sm transition-colors"
+            >
+              {savingDraft ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+              <span>{savingDraft ? "Saving Draft..." : "Save as Draft"}</span>
+            </button>
+          )}
+          <button 
+            style={{cursor: submitting ? 'not-allowed' : 'pointer'}} 
+            type="submit" 
+            disabled={submitting} 
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-[#00694C] hover:bg-[#004A3A] disabled:bg-slate-400 text-white px-6 py-2.5 rounded-xl font-medium shadow-md transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              {submitting && <Loader2 size={16} className="animate-spin" />}
+              {submitting ? "Saving..." : submitLabel}
+            </div>
+          </button>
+        </div>
       </div>
     </form>
   );

@@ -6,6 +6,7 @@ import { Eye, FileText, Pencil, Trash2, Receipt, AlertCircle, RefreshCw, Plus, B
 import Container from "@/app/dashboard/_components/Container";
 import DataTable from "@/app/dashboard/_components/DataTable";
 import Modal from "@/app/dashboard/_components/Modal";
+import SideDrawer from "@/app/dashboard/_components/SideDrawer";
 import FormModal from "@/app/dashboard/_components/FormModal";
 import ConfirmDialog from "@/app/dashboard/_components/ConfirmDialog";
 import { useToastContext } from "@/app/dashboard/_components/Toaster";
@@ -88,7 +89,13 @@ export default function OrdersPage() {
   const [activeFilters, setActiveFilters] = useState([]);
   const [isCreating, setIsCreating] = useState(false);
   const [viewItem, setViewItem] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
+
+  const openOrderDrawer = (row) => {
+    setViewItem(row);
+    setDrawerOpen(true);
+  };
   const [deleteItem, setDeleteItem] = useState(null);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -225,7 +232,7 @@ export default function OrdersPage() {
     { key: "order_number", label: "Order #", render: (v, row) => (
        <span 
          className="font-bold text-[#00694C] cursor-pointer hover:underline"
-         onClick={(e) => { e.stopPropagation(); setViewItem(row); }}
+         onClick={(e) => { e.stopPropagation(); openOrderDrawer(row); }}
        >
          {v}
        </span>
@@ -414,10 +421,10 @@ export default function OrdersPage() {
             loading={isLoading}
             searchable
             searchKeys={["order_number", "customer_name", "customer_email"]}
-            onRowClick={(row) => setViewItem(row)}
+            onRowClick={(row) => openOrderDrawer(row)}
             actions={(row) => (
               <div className="flex items-center justify-end gap-1">
-                <button onClick={(e) => { e.stopPropagation(); setViewItem(row); }} className="db-icon-btn" title="View"><Eye size={14} /></button>
+                <button onClick={(e) => { e.stopPropagation(); openOrderDrawer(row); }} className="db-icon-btn" title="View"><Eye size={14} /></button>
                 <button onClick={(e) => { e.stopPropagation(); setEditItem(row); }} className="db-icon-btn" title="Update Status"><Pencil size={14} /></button>
                 <Link onClick={(e) => e.stopPropagation()} href={`/dashboard/orders/${row.order_number}/invoice`} className="db-icon-btn" title="Invoice"><FileText size={14} /></Link>
                 <button onClick={(e) => { e.stopPropagation(); setDeleteItem(row); }} className="db-icon-btn danger" title="Delete"><Trash2 size={14} /></button>
@@ -430,8 +437,63 @@ export default function OrdersPage() {
             {editItem && <FormModal fields={dynamicStatusFields} initialValues={{ status: editItem.status, payment_status: editItem.payment_status, tracking_number: editItem.tracking_number || "", fulfillment_store: editItem.fulfillment_store || "" }} onSubmit={handleStatusUpdate} submitLabel="Update" />}
           </Modal>
 
-          {/* View Order */}
-          <Modal open={!!viewItem} onClose={() => setViewItem(null)} title={`Order Details: ${viewItem?.order_number}`} maxWidth="max-w-3xl">
+          {/* View Order — Right Side Drawer */}
+          <SideDrawer
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            title={viewItem ? `Order ${viewItem.order_number}` : "Order Details"}
+            subtitle={
+              viewItem
+                ? `${viewItem.customer_name || "Guest"}${viewItem.ordered_at ? ` · ${new Date(viewItem.ordered_at).toLocaleString()}` : ""}`
+                : ""
+            }
+            headerActions={
+              viewItem ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setEditItem(viewItem);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00694C] hover:bg-[#085041] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil size={13} />
+                  <span className="hidden sm:inline">Update Status</span>
+                </button>
+              ) : null
+            }
+            footer={
+              viewItem ? (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                  {getOrderRole(viewItem) !== "WHOLESALER" ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Link
+                        href={`/dashboard/orders/${viewItem.order_number}/invoice`}
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold border border-slate-200 rounded-xl text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all shadow-xs no-underline"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-600" /> A4 Invoice
+                      </Link>
+                      <Link
+                        href={`/dashboard/orders/${viewItem.order_number}/invoice?type=pos`}
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold border border-slate-200 rounded-xl text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all shadow-xs no-underline"
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-emerald-600" /> POS Receipt
+                      </Link>
+                    </div>
+                  ) : (
+                    <div />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              ) : null
+            }
+          >
             {viewItem && (
               <div className="space-y-4 pb-1">
 
@@ -639,20 +701,9 @@ export default function OrdersPage() {
                   </div>
                 )}
 
-                {/* Invoice Links - Hidden for Wholesale */}
-                {!viewItem.is_wholesale_order && (
-                  <div className="flex flex-wrap gap-3 pt-4 justify-end">
-                    <Link href={`/dashboard/orders/${viewItem.order_number}/invoice`} className="flex items-center gap-2 px-5 py-2.5 text-sm font-bold border border-slate-200 rounded-xl text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm">
-                      <FileText className="w-4 h-4 text-blue-600" /> Print A4 Invoice
-                    </Link>
-                    <Link href={`/dashboard/orders/${viewItem.order_number}/invoice?type=pos`} className="flex items-center gap-2 px-5 py-2.5 text-sm font-bold border border-slate-200 rounded-xl text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm">
-                      <Receipt className="w-4 h-4 text-emerald-600" /> Print POS Receipt
-                    </Link>
-                  </div>
-                )}
               </div>
             )}
-          </Modal>
+          </SideDrawer>
 
           <ConfirmDialog
             open={!!deleteItem}

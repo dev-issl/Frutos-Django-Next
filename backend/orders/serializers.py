@@ -256,22 +256,45 @@ class OrderCreateSerializer(serializers.Serializer):
 
             # ── Coupon ────────────────────────────────────────────
             product_discount = Decimal('0.00')
+            applied_coupon = None
             if coupon_code:
                 try:
-                    coupon = Coupon.objects.get(code=coupon_code, active=True)
+                    coupon = Coupon.objects.prefetch_related('applicable_products').get(
+                        code__iexact=coupon_code, active=True
+                    )
+                    coupon_cart_items = [
+                        {
+                            'product': str(i['product'].id) if i.get('item_type') == 'product' and i.get('product') else '',
+                            'quantity': i['quantity'],
+                        }
+                        for i in cart_items
+                    ]
                     is_valid, message = coupon.is_valid_for_cart(
-                        [{'quantity': i['quantity']} for i in cart_items],
+                        coupon_cart_items,
                         user,
                         cart_subtotal,
                     )
                     if not is_valid:
                         raise serializers.ValidationError(f"Coupon error: {message}")
-                    discounts        = coupon.calculate_discount(cart_subtotal)
-                    product_discount = Decimal(str(discounts.get('product_discount', 0)))
+
+                    applicable_ids = {str(pid) for pid in coupon.applicable_products.values_list('id', flat=True)}
+                    if applicable_ids:
+                        qualifying_subtotal = sum(
+                            (i['unit_price'] * i['quantity'] for i in cart_items
+                             if i.get('item_type') == 'product' and i.get('product') and str(i['product'].id) in applicable_ids),
+                            Decimal('0.00'),
+                        )
+                    else:
+                        qualifying_subtotal = cart_subtotal
+
+                    discounts        = coupon.calculate_discount(qualifying_subtotal)
+                    raw_discount     = Decimal(str(round(discounts.get('product_discount', 0), 2)))
+                    product_discount = min(cart_subtotal, max(Decimal('0.00'), raw_discount))
+                    applied_coupon   = coupon
                 except Coupon.DoesNotExist:
                     raise serializers.ValidationError("Invalid coupon code.")
 
-            total_amount = cart_subtotal - product_discount
+            total_amount = max(Decimal('0.00'), cart_subtotal - product_discount)
 
             # ── Create Order ──────────────────────────────────────
             final_user = None
@@ -282,11 +305,6 @@ class OrderCreateSerializer(serializers.Serializer):
                     final_wholesale_user = user
                 else:
                     final_user = user
-            else:
-                customer_email = validated_data.get('customer_email')
-                if customer_email:
-                    from wholesale.models import WholesaleUser
-                    final_wholesale_user = WholesaleUser.objects.filter(email__iexact=customer_email).first()
 
             fulfillment_store_id = validated_data.get('fulfillment_store_id')
             if not fulfillment_store_id and final_wholesale_user and getattr(final_wholesale_user, 'store_id', None):
@@ -357,6 +375,11 @@ class OrderCreateSerializer(serializers.Serializer):
                         color         = color,
                         size          = size,
                     )
+
+            # ── Increment coupon usage count ──────────────────────
+            if applied_coupon is not None:
+                from django.db.models import F
+                Coupon.objects.filter(pk=applied_coupon.pk).update(used_count=F('used_count') + 1)
 
             # ── Order log ─────────────────────────────────────────
             OrderUpdate.objects.create(
@@ -715,10 +738,24 @@ class CouponSerializer(serializers.ModelSerializer):
             'min_quantity_required', 'min_cart_total',
             'usage_limit', 'used_count',
             'applicable_products', 'applicable_products_data',
+            'target_user_type',
             'active', 'is_expired', 'is_valid_period',
             'eligible_users_count', 'created_at', 'valid_from', 'expires_at',
         ]
         read_only_fields = ['created_at', 'used_count']
+
+    def validate_code(self, value):
+        return value.strip().upper() if isinstance(value, str) else value
+
+    def validate_target_user_type(self, value):
+        if value is None:
+            return None
+        cleaned = str(value).strip().upper()
+        if not cleaned:
+            return None
+        if cleaned == 'WHOLESALE':
+            return 'WHOLESALER'
+        return cleaned
 
     def get_is_expired(self, obj):
         try: return obj.is_expired()
@@ -854,13 +891,6 @@ class OrderSerializer(serializers.ModelSerializer):
             return True
         if obj.user_id and getattr(obj.user, 'user_type', None) in ['WHOLESALER', 'RESTAURANT']:
             return True
-        if obj.customer_email:
-            try:
-                from wholesale.models import WholesaleUser
-                if WholesaleUser.objects.filter(email__iexact=obj.customer_email).exists():
-                    return True
-            except Exception:
-                pass
         return False
 
     def get_user_type(self, obj):
@@ -868,19 +898,6 @@ class OrderSerializer(serializers.ModelSerializer):
             return obj.wholesale_user.user_type
         if obj.user_id:
             return getattr(obj.user, 'user_type', 'CUSTOMER')
-        if obj.customer_email:
-            try:
-                from wholesale.models import WholesaleUser
-                ws = WholesaleUser.objects.filter(email__iexact=obj.customer_email).first()
-                if ws:
-                    return ws.user_type
-                from django.contrib.auth import get_user_model
-                User = get_user_model()
-                u = User.objects.filter(email__iexact=obj.customer_email).first()
-                if u:
-                    return getattr(u, 'user_type', 'CUSTOMER')
-            except Exception:
-                pass
         return 'CUSTOMER'
 
 from .models import Basket, BasketItem, CheckoutSession

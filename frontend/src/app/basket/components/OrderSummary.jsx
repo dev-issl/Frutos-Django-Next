@@ -25,7 +25,7 @@ export default function OrderSummary({
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
 
-  const { promoState, promoDiscount, discountedSubtotal } = useCart()
+  const { promoState, promoDiscount, getShippingDiscount, discountedSubtotal } = useCart()
   const [popup, setPopup] = useState(false)
 
   const violatingItems = items.filter((item) => {
@@ -50,10 +50,12 @@ export default function OrderSummary({
   })
 
   const effectiveSubtotal = promoState ? discountedSubtotal : subtotal
-  const effectiveDelivery =
+  const rawDelivery =
     deliveryFee !== null && deliveryFee !== undefined
       ? Number(deliveryFee)
       : calcDeliveryFee(deliveryConfig, effectiveSubtotal)
+  const shippingDiscount = getShippingDiscount ? getShippingDiscount(rawDelivery) : 0
+  const effectiveDelivery = Math.max(0, rawDelivery - shippingDiscount)
   const finalTotal = effectiveSubtotal + effectiveDelivery
 
   const hasFreeThreshold =
@@ -105,19 +107,35 @@ export default function OrderSummary({
                 </div>
               )}
 
+              {promoState && shippingDiscount > 0 && (
+                <div className="flex justify-between items-center text-[13.5px]">
+                  <span className="text-[#195E38] font-medium">
+                    Shipping Promo ({promoState.discount_type === 'FLAT'
+                      ? `€${Number(promoState.flat_discount_amount || 0).toFixed(2)} off`
+                      : `${promoState.discount_percent}% off`})
+                  </span>
+                  <span className="font-bold text-[#195E38]">−€{shippingDiscount.toFixed(2)}</span>
+                </div>
+              )}
+
               {promoState &&
                 promoDiscount === 0 &&
+                shippingDiscount === 0 &&
+                promoState.coupon_type !== 'SHIPPING_DISCOUNT' &&
                 (() => {
                   const appIds = promoState.applicable_product_ids || []
                   const hasRestriction = appIds.length > 0
                   const qualQty = items
                     .filter((i) => !hasRestriction || appIds.includes(String(i.id)))
                     .reduce((s, i) => s + i.qty, 0)
-                  const need = (promoState.min_quantity_required || 1) - qualQty
+                  const needQty = (promoState.min_quantity_required || 1) - qualQty
+                  const needTotal = Number(promoState.min_cart_total || 0) - subtotal
                   const msg =
-                    need > 0
-                      ? `Add ${need} more item(s) to activate ${promoState.code}`
-                      : `${promoState.code} doesn't apply to cart items`
+                    needQty > 0
+                      ? `Add ${needQty} more item(s) to activate ${promoState.code}`
+                      : needTotal > 0
+                        ? `Add €${needTotal.toFixed(2)} more to activate ${promoState.code}`
+                        : `${promoState.code} doesn't apply to cart items`
                   return (
                     <div className="flex items-center gap-1.5 text-xs text-[#BA1A1A] bg-[#FEF2F2] px-3 py-1.5 rounded-lg">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

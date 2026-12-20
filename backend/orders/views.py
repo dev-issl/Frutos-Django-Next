@@ -1579,36 +1579,41 @@ class CouponViewSet(viewsets.ModelViewSet):
         """
         Validate a coupon against cart items.
         Accepts both old format (coupon_code + cart_items) and
-        new frontend format (code + product_ids + cart_total + quantities).
+        new frontend format (code + product_ids + cart_total + quantities + items).
         POST /api/orders/coupons/validate/
         """
         data = request.data
 
-        # ── Normalise request: support both legacy and frontend format ─────────
-        # Frontend sends: { code, product_ids: [uuid, ...], cart_total, quantities: {uuid: qty} }
-        # Legacy sends:   { coupon_code, cart_items: [{quantity, product}], cart_total }
-        coupon_code = data.get('coupon_code') or data.get('code', '')
+        coupon_code = (data.get('coupon_code') or data.get('code') or '').strip()
         cart_total  = data.get('cart_total')
         user_id     = data.get('user_id')
 
-        # Build cart_items list
-        if 'cart_items' in data:
+        # Build cart_items list with optional unit price for accurate per-item qualifying subtotal
+        if isinstance(data.get('cart_items'), list):
             cart_items = data['cart_items']
+        elif isinstance(data.get('items'), list):
+            cart_items = [
+                {
+                    'product': str(item.get('product') or item.get('id') or ''),
+                    'quantity': int(item.get('quantity') or item.get('qty') or 1),
+                    'price': float(item.get('price') or 0),
+                }
+                for item in data['items']
+            ]
         else:
-            # Frontend format: reconstruct from product_ids + quantities
             product_ids = data.get('product_ids', [])
-            quantities  = data.get('quantities', {})  # {product_id: qty}
+            quantities  = data.get('quantities', {})
             cart_items  = [
-                {'product': str(pid), 'quantity': quantities.get(str(pid), 1)}
+                {'product': str(pid), 'quantity': int(quantities.get(str(pid), 1) or 1)}
                 for pid in product_ids
             ]
 
         if not coupon_code:
             return Response({'valid': False, 'message': 'Coupon code is required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # ── Fetch user ──────────────────────────────────────────────────────────
-        user = None
-        if user_id:
+        # Resolve authenticated user (supports regular User & WholesaleUser via Bearer token, or explicit user_id)
+        user = request.user if (request.user and request.user.is_authenticated) else None
+        if user is None and user_id:
             try:
                 from django.contrib.auth import get_user_model
                 User = get_user_model()
@@ -1616,50 +1621,60 @@ class CouponViewSet(viewsets.ModelViewSet):
             except Exception:
                 return Response({'valid': False, 'message': 'User not found.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # ── Fetch coupon ────────────────────────────────────────────────────────
+        # Fetch coupon (case-insensitive)
         try:
             coupon = Coupon.objects.prefetch_related('applicable_products').get(
-                code__iexact=coupon_code, active=True
+                code__iexact=coupon_code
             )
         except Coupon.DoesNotExist:
             return Response({'valid': False, 'message': 'Invalid promo code.'}, status=status.HTTP_200_OK)
 
-        # ── Validate ────────────────────────────────────────────────────────────
+        # Validate
         cart_total_val = float(cart_total) if cart_total is not None else None
         is_valid, message = coupon.is_valid_for_cart(cart_items, user=user, cart_total=cart_total_val)
 
         if not is_valid:
             return Response({'valid': False, 'message': message}, status=status.HTTP_200_OK)
 
-        # ── Build applicable_product_ids list ──────────────────────────────────
-        # Empty list = applies to ALL products; non-empty = specific products only
+        # Build applicable_product_ids list (empty = all products)
         applicable_qs = coupon.applicable_products.all()
         if applicable_qs.exists():
             applicable_product_ids = [str(i) for i in applicable_qs.values_list('id', flat=True)]
         else:
-            applicable_product_ids = []  # empty = all products (frontend convention)
+            applicable_product_ids = []
 
-        # ── Calculate discount on qualifying items only ────────────────────────
+        # Calculate qualifying subtotal & discount
         has_restriction = len(applicable_product_ids) > 0
         qualifying_items = [
             item for item in cart_items
             if not has_restriction or str(item.get('product', '')) in applicable_product_ids
         ]
 
-        if coupon.discount_type == 'FLAT':
-            discount_amount = float(coupon.discount_amount) if qualifying_items else 0.0
+        if has_restriction and qualifying_items and all('price' in item for item in qualifying_items):
+            qualifying_subtotal = sum(float(item.get('price', 0)) * int(item.get('quantity', 0)) for item in qualifying_items)
         else:
-            effective_cart_total = cart_total_val or 0
-            discount_amount = effective_cart_total * float(coupon.discount_percent) / 100
+            qualifying_subtotal = cart_total_val or 0.0
 
-        discount_amount = round(discount_amount, 2)
+        if coupon.type == Coupon.CouponType.SHIPPING_DISCOUNT:
+            discount_amount = float(coupon.discount_amount) if coupon.discount_type == 'FLAT' else 0.0
+        elif coupon.discount_type == 'FLAT':
+            raw_flat = float(coupon.discount_amount) if qualifying_items else 0.0
+            discount_amount = min(qualifying_subtotal, raw_flat) if qualifying_subtotal > 0 else raw_flat
+        else:
+            discount_amount = qualifying_subtotal * float(coupon.discount_percent) / 100.0
+
+        discount_amount = round(max(0.0, discount_amount), 2)
 
         return Response({
             'valid':                  True,
             'message':                message,
+            'coupon_type':            coupon.type,
             'discount_percent':       float(coupon.discount_percent),
             'discount_amount':        discount_amount,
+            'flat_discount_amount':   float(coupon.discount_amount) if coupon.discount_type == 'FLAT' else 0.0,
             'discount_type':          coupon.discount_type,   # 'PERCENT' | 'FLAT'
+            'min_quantity_required':  coupon.min_quantity_required,
+            'min_cart_total':         float(coupon.min_cart_total) if coupon.min_cart_total else 0.0,
             'applicable_product_ids': applicable_product_ids,
             'coupon':                 CouponSerializer(coupon).data,
         }, status=status.HTTP_200_OK)

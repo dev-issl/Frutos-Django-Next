@@ -67,30 +67,14 @@ export function getFrutasCategoryName(categoriesList) {
   return null
 }
 
-/**
- * Resolves a category's fallback studio photo by keyword when the backend
- * category has no uploaded image or fails to load.
- */
-export function pickCategoryFallbackImage(categoryOrName) {
-  const rawName =
-    typeof categoryOrName === 'string'
-      ? categoryOrName
-      : (categoryOrName?.name || categoryOrName?.label || '')
-  const lower = rawName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+export const CATEGORY_NO_IMAGE_PLACEHOLDER = '/no-image-placeholder.svg'
 
-  if (lower.includes('dairy') || lower.includes('milk') || lower.includes('cheese') || lower.includes('lact')) {
-    return '/homepage/cat_card_dairy.webp'
-  }
-  if (lower.includes('organic') || lower.includes('bio') || lower.includes('grain') || lower.includes('wheat')) {
-    return '/homepage/cat_card_organic.webp'
-  }
-  if (lower.includes('veg') || lower.includes('vagitable') || lower.includes('verdura') || lower.includes('carrot') || lower.includes('tomato')) {
-    return '/homepage/cat_card_vegetables.webp'
-  }
-  if (lower.includes('fruit') || lower.includes('fruta') || lower.includes('apple') || lower.includes('mango')) {
-    return '/homepage/cat_card_fruits.webp'
-  }
-  return '/homepage/cat_card_others.webp'
+/**
+ * Resolves a category's fallback photo when the backend category
+ * has no uploaded image or fails to load.
+ */
+export function pickCategoryFallbackImage() {
+  return CATEGORY_NO_IMAGE_PLACEHOLDER
 }
 
 /**
