@@ -367,6 +367,7 @@ import Link from "next/link";
 import { fetchAdminDashboardStats } from "@/app/dashboard/_lib/auth";
 import { ordersService, productsService, storesService, leftoverPacksService, offersService } from "@/app/dashboard/_lib/services";
 import CustomDatePicker from "@/app/dashboard/_components/CustomDatePicker";
+import StockReportPanel from "@/app/dashboard/_components/StockReportPanel";
 
 // Chart color palette
 const PALETTE = ["#10b981", "#f97316"];
@@ -1233,6 +1234,17 @@ export default function AnalyticsPage() {
         ) : (
           <div className="px-4 py-8 text-center text-sm text-slate-400">No products data available</div>
         )}
+      </div>
+
+      {/* Stock Report & Top Ordered Products Section */}
+      <div className="pt-2">
+        <StockReportPanel
+          orders={allOrders}
+          stores={allStores}
+          showHeader={true}
+          title="Stock Management & Demand Breakdown"
+          subtitle="Inventory health, product velocity, customer segments, category share, and exportable reports"
+        />
       </div>
 
     </Container>

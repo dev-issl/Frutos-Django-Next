@@ -241,7 +241,7 @@ export default function CartSidebar() {
 
                   return (
                     <div
-                      key={`${item.id}-${item.item_type || 'product'}`}
+                      key={`${item.id}-${item.item_type || 'product'}-${item.selected_unit_key || 'base'}`}
                       className="flex items-center gap-3 p-2.5 rounded-[14px] bg-white border border-[#E4E9DC] hover:border-[#C7D8C0] transition-colors"
                     >
                       {/* Compact Thumbnail */}
@@ -272,7 +272,7 @@ export default function CartSidebar() {
                             {item.name}
                           </h3>
                           <button
-                            onClick={() => removeItem(item.id, item.item_type || 'product')}
+                            onClick={() => removeItem(item.id, item.item_type || 'product', item.selected_unit_key ?? null)}
                             aria-label={`Remove ${item.name}`}
                             className="cursor-pointer text-[#8B978F] hover:text-[#BA1A1A] transition-colors p-0.5 shrink-0"
                           >
@@ -302,6 +302,11 @@ export default function CartSidebar() {
                             />
                             {inStock ? 'In Stock' : 'Out of Stock'}
                           </span>
+                          {item.selected_unit_name && (
+                            <span className="text-[10px] font-bold text-[#00694C] bg-[#ECF7E4] px-1.5 py-0.5 rounded-full shrink-0 uppercase">
+                              {item.selected_unit_name}
+                            </span>
+                          )}
                           {item.qty < minQty && (
                             <span className="text-[10px] font-bold text-[#B45309] bg-[#FEF3C7] px-1.5 py-0.5 rounded-full shrink-0">
                               Min. {minQty}
@@ -313,7 +318,7 @@ export default function CartSidebar() {
                           {/* Compact Cream Pill Qty Stepper */}
                           <div className="inline-flex items-center rounded-full bg-[#F3F2E9] border border-[#E4E6D9] px-1 py-0.5">
                             <button
-                              onClick={() => updateQty(item.id, Math.max(minQty, item.qty - 1), item.item_type || 'product')}
+                              onClick={() => updateQty(item.id, Math.max(minQty, item.qty - 1), item.item_type || 'product', item.selected_unit_key ?? null)}
                               disabled={decreaseDisabled}
                               aria-label="Decrease quantity"
                               className={`w-5 h-5 flex items-center justify-center rounded-full transition-colors ${
@@ -330,7 +335,8 @@ export default function CartSidebar() {
                                 updateQty(
                                   item.id,
                                   isUnlimited ? item.qty + 1 : stock > 0 ? Math.min(stock, item.qty + 1) : item.qty + 1,
-                                  item.item_type || 'product'
+                                  item.item_type || 'product',
+                                  item.selected_unit_key ?? null
                                 )
                               }
                               disabled={!canAddMore}

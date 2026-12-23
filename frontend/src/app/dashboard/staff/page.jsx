@@ -171,8 +171,10 @@ export default function StaffPage() {
     try {
       const payload = {
         can_create_orders: permissionsItem.can_create_orders || false,
+        can_change_order_status: permissionsItem.can_change_order_status || false,
         can_update_orders: permissionsItem.can_update_orders || false,
         can_delete_orders: permissionsItem.can_delete_orders || false,
+        can_edit_wholesale_order_details: permissionsItem.can_edit_wholesale_order_details || false,
         can_create_products: permissionsItem.can_create_products || false,
         can_update_products: permissionsItem.can_update_products || false,
         can_delete_products: permissionsItem.can_delete_products || false,
@@ -517,12 +519,14 @@ export default function StaffPage() {
               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-3">Active Permissions</p>
               <div className="flex flex-wrap gap-2">
                 {viewStaff.can_create_orders && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-slate-100 text-slate-700"><Shield size={12} className="text-emerald-500" /> Create Orders</span>}
+                {viewStaff.can_change_order_status && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-blue-50 text-blue-700 border border-blue-200"><Shield size={12} className="text-blue-600" /> Change Order Status</span>}
                 {viewStaff.can_update_orders && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-slate-100 text-slate-700"><Shield size={12} className="text-emerald-500" /> Update Orders</span>}
                 {viewStaff.can_delete_orders && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-slate-100 text-slate-700"><Shield size={12} className="text-rose-500" /> Delete Orders</span>}
+                {viewStaff.can_edit_wholesale_order_details && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-emerald-50 text-[#00694C] border border-emerald-200"><Shield size={12} className="text-[#00694C]" /> Edit WS Details</span>}
                 {viewStaff.can_create_products && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-slate-100 text-slate-700"><Shield size={12} className="text-indigo-500" /> Create Products</span>}
                 {viewStaff.can_update_products && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-slate-100 text-slate-700"><Shield size={12} className="text-indigo-500" /> Update Products</span>}
                 {viewStaff.can_delete_products && <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded bg-slate-100 text-slate-700"><Shield size={12} className="text-rose-500" /> Delete Products</span>}
-                {!(viewStaff.can_create_orders || viewStaff.can_update_orders || viewStaff.can_delete_orders || viewStaff.can_create_products || viewStaff.can_update_products || viewStaff.can_delete_products) && (
+                {!(viewStaff.can_create_orders || viewStaff.can_change_order_status || viewStaff.can_update_orders || viewStaff.can_delete_orders || viewStaff.can_edit_wholesale_order_details || viewStaff.can_create_products || viewStaff.can_update_products || viewStaff.can_delete_products) && (
                   <span className="text-sm italic text-slate-400">No special permissions assigned.</span>
                 )}
               </div>
@@ -555,13 +559,40 @@ export default function StaffPage() {
               <input type="checkbox" checked={permissionsItem?.can_create_orders || false} onChange={e => setPermissionsItem({ ...permissionsItem, can_create_orders: e.target.checked })} className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500" />
               <span className="text-sm font-medium text-slate-700">Can create manual orders</span>
             </label>
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" checked={permissionsItem?.can_update_orders || false} onChange={e => setPermissionsItem({ ...permissionsItem, can_update_orders: e.target.checked })} className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500" />
-              <span className="text-sm font-medium text-slate-700">Can update existing orders</span>
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={permissionsItem?.can_change_order_status || false}
+                onChange={e => setPermissionsItem({ ...permissionsItem, can_change_order_status: e.target.checked })}
+                className="w-4 h-4 mt-0.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+              />
+              <div>
+                <span className="text-sm font-medium text-slate-700 block">Can change order status</span>
+                <span className="text-xs text-slate-500">Allow changing status (Pending, Processing, Shipped, Delivered, Cancelled) — all changes are audited</span>
+              </div>
             </label>
-            <label className="flex items-center gap-3 cursor-pointer border-b border-slate-200 pb-3 mb-1">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={permissionsItem?.can_update_orders || false} onChange={e => setPermissionsItem({ ...permissionsItem, can_update_orders: e.target.checked })} className="w-4 h-4 mt-0.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500" />
+              <div>
+                <span className="text-sm font-medium text-slate-700 block">Can update order payment &amp; tracking</span>
+                <span className="text-xs text-slate-500">Allow updating payment status, tracking number, and fulfillment store</span>
+              </div>
+            </label>
+            <label className="flex items-center gap-3 cursor-pointer">
               <input type="checkbox" checked={permissionsItem?.can_delete_orders || false} onChange={e => setPermissionsItem({ ...permissionsItem, can_delete_orders: e.target.checked })} className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500" />
               <span className="text-sm font-medium text-slate-700">Can delete orders</span>
+            </label>
+            <label className="flex items-start gap-3 cursor-pointer border-b border-slate-200 pb-3 mb-1">
+              <input
+                type="checkbox"
+                checked={permissionsItem?.can_edit_wholesale_order_details || false}
+                onChange={e => setPermissionsItem({ ...permissionsItem, can_edit_wholesale_order_details: e.target.checked })}
+                className="w-4 h-4 mt-0.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+              />
+              <div>
+                <span className="text-sm font-medium text-slate-700 block">Can edit wholesale order details (Post-Order)</span>
+                <span className="text-xs text-slate-500">Assign/change unit, qty, boxes, weight, total weight, sale price &amp; total price (audited)</span>
+              </div>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
               <input type="checkbox" checked={permissionsItem?.can_create_products || false} onChange={e => setPermissionsItem({ ...permissionsItem, can_create_products: e.target.checked })} className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500" />

@@ -3,24 +3,26 @@ import logging
 import traceback
 from decimal import Decimal
 from rest_framework import viewsets, permissions, status, generics, serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.filters import SearchFilter
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db import transaction
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
 from django.template.loader import render_to_string
 from django.http import HttpResponse
 from products.models import Product, Category
 from .models import (
-    Order, ShippingMethod, OrderPayment, Coupon, OrderItem, OrderUpdate,
+    Order, ShippingMethod, OrderPayment, Coupon, OrderItem, OrderUpdate, OrderAuditLog,
     FreeShippingRule, ShippingTier
 )
 from .serializers import (
     OrderSerializer, ShippingMethodSerializer, OrderPaymentSerializer,
-    OrderCreateSerializer, OrderReadSerializer, CouponSerializer, CouponValidationSerializer,
+    OrderCreateSerializer, OrderReadSerializer, OrderAuditLogSerializer, CouponSerializer, CouponValidationSerializer,
     ShippingCategorySerializer, FreeShippingRuleSerializer, FreeShippingRuleWriteSerializer,
     ShippingTierSerializer,
     ShippingTierWriteSerializer, ShippingMethodWriteSerializer, ShippingCategoryWriteSerializer,
@@ -452,8 +454,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             if not profile.can_create_orders:
                 self.permission_denied(request, message="You do not have permission to create orders.")
         elif self.action in ['update', 'partial_update']:
-            if not profile.can_update_orders:
-                self.permission_denied(request, message="You do not have permission to update orders.")
+            if not (profile.can_change_order_status or profile.can_update_orders):
+                self.permission_denied(request, message="You do not have permission to update orders or change order status.")
         elif self.action == 'destroy':
             if not profile.can_delete_orders:
                 self.permission_denied(request, message="You do not have permission to delete orders.")
@@ -471,7 +473,8 @@ class OrderViewSet(viewsets.ModelViewSet):
             'wholesale_user',
             'shipping_address',
             'shipping_method',
-            'payment'
+            'payment',
+            'deleted_by',
         ).prefetch_related(
             'items__product',
             'items__product__additional_images',
@@ -479,6 +482,10 @@ class OrderViewSet(viewsets.ModelViewSet):
             'items__size',
             'updates'
         )
+        if self.action in ('trash', 'restore', 'permanent_delete', 'empty_trash'):
+            queryset = queryset.filter(is_deleted=True)
+        else:
+            queryset = queryset.filter(is_deleted=False)
         user_param = self.request.query_params.get('user')
         order_number_param = self.request.query_params.get('order_number')
         payment_method_param = self.request.query_params.get('payment_method')
@@ -763,6 +770,638 @@ class OrderViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(order)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=['post'], url_path='wholesale-fulfillment-edit', permission_classes=[permissions.IsAuthenticated])
+    def wholesale_fulfillment_edit(self, request, order_number=None):
+        """
+        Allows Admin OR Staff with `can_edit_wholesale_order_details=True`
+        to adjust wholesale order items (unit, quantity, box count, weight,
+        total weight, sale price, total price, notes) and add/remove lines.
+        Every single change is logged in OrderAuditLog with old -> new diffs.
+        """
+        from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+        from django.db import transaction
+        from products.models import Product
+
+        user = request.user
+        is_admin = bool(
+            user.is_authenticated
+            and user.__class__.__name__ != 'WholesaleUser'
+            and (user.is_superuser or str(getattr(user, 'user_type', '')).upper() == 'ADMIN')
+        )
+        is_authorized_staff = False
+        if not is_admin and user.is_authenticated and str(getattr(user, 'user_type', '')).upper() == 'STAFF':
+            try:
+                is_authorized_staff = bool(user.staff_profile.can_edit_wholesale_order_details)
+            except Exception:
+                is_authorized_staff = False
+
+        if not (is_admin or is_authorized_staff):
+            return Response(
+                {'detail': 'You do not have permission to edit wholesale order fulfillment details.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        raw_items = request.data.get('items')
+        reason = str(request.data.get('reason') or '').strip()
+        if not isinstance(raw_items, list) or len(raw_items) == 0:
+            return Response({'detail': 'Order must contain at least one item.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        def parse_dec(val, field_name, allow_none=True, min_val=None, quant='0.01'):
+            if val is None or str(val).strip() == '':
+                if allow_none:
+                    return None
+                raise serializers.ValidationError(f"{field_name} is required.")
+            try:
+                d = Decimal(str(val).strip())
+            except (InvalidOperation, ValueError):
+                raise serializers.ValidationError(f"Invalid number for {field_name}.")
+            if min_val is not None and d < Decimal(str(min_val)):
+                raise serializers.ValidationError(f"{field_name} cannot be less than {min_val}.")
+            return d.quantize(Decimal(quant), rounding=ROUND_HALF_UP)
+
+        def fmt_diff_val(v):
+            if v is None or v == '':
+                return '—'
+            return str(v)
+
+        actor_name = getattr(user, 'name', '') or getattr(user, 'email', '') or 'Admin'
+        actor_email = getattr(user, 'email', '')
+        actor_role = 'ADMIN' if is_admin else 'STAFF'
+        ip_address = (
+            request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+            or request.META.get('REMOTE_ADDR', '')
+        )[:64]
+
+        try:
+            with transaction.atomic():
+                order = Order.objects.select_for_update().select_related('user', 'wholesale_user').filter(order_number=order_number).first()
+                if not order:
+                    return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+                # Staff cannot edit wholesale order details once status has moved past Pending
+                if not is_admin and str(order.status or '').upper() != 'PENDING':
+                    return Response(
+                        {
+                            'detail': (
+                                f'Staff cannot edit wholesale order details when order status is {order.status}. '
+                                'Editing by staff is only allowed while the order is Pending.'
+                            )
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+                existing_map = {
+                    it.id: it
+                    for it in order.items.select_related('product', 'leftover_pack').all()
+                }
+                seen_existing_ids = set()
+
+                old_subtotal = Decimal(str(order.cart_subtotal or '0.00'))
+                old_total = Decimal(str(order.total_amount or '0.00'))
+                old_promo = Decimal(str(order.promo_discount or '0.00'))
+                delivery_fee = max(Decimal('0.00'), old_total - max(Decimal('0.00'), old_subtotal - old_promo))
+
+                new_subtotal = Decimal('0.00')
+                audit_entries = []
+
+                for raw in raw_items:
+                    if not isinstance(raw, dict):
+                        raise serializers.ValidationError("Invalid item payload.")
+
+                    item_id = raw.get('id')
+                    try:
+                        qty = int(raw.get('quantity', 0))
+                    except (TypeError, ValueError):
+                        raise serializers.ValidationError("Quantity must be an integer.")
+                    if qty < 1:
+                        raise serializers.ValidationError("Quantity must be at least 1.")
+
+                    unit_name = str(raw.get('unit_name') or '').strip()
+                    box_count = parse_dec(raw.get('box_count'), 'Boxes', allow_none=True, min_val=0, quant='0.01')
+                    weight = parse_dec(raw.get('weight'), 'Weight', allow_none=True, min_val=0, quant='0.001')
+                    raw_total_weight = parse_dec(raw.get('total_weight'), 'Total Weight', allow_none=True, min_val=0, quant='0.001')
+                    if raw_total_weight is not None:
+                        total_weight = raw_total_weight
+                    elif box_count is not None and weight is not None:
+                        total_weight = (box_count * weight).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+                    else:
+                        total_weight = None
+
+                    unit_price = parse_dec(raw.get('unit_price'), 'Sale Price', allow_none=False, min_val=0, quant='0.01')
+                    line_total_override = parse_dec(raw.get('line_total_override'), 'Total Price', allow_none=True, min_val=0, quant='0.01')
+                    effective_line_total = (
+                        line_total_override
+                        if line_total_override is not None
+                        else (Decimal(qty) * unit_price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                    )
+                    fulfillment_notes = str(raw.get('fulfillment_notes') or '').strip()[:255]
+
+                    if item_id and int(item_id) in existing_map:
+                        it = existing_map[int(item_id)]
+                        seen_existing_ids.add(it.id)
+                        prod_name = it.product.name if it.product else (it.leftover_pack.name if it.leftover_pack else f"Item #{it.id}")
+
+                        old_line_total = (
+                            it.line_total_override
+                            if it.line_total_override is not None
+                            else (Decimal(it.quantity) * Decimal(str(it.unit_price))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                        )
+
+                        diffs = []
+                        def compare(field, label, old_v, new_v):
+                            if fmt_diff_val(old_v) != fmt_diff_val(new_v):
+                                diffs.append({'field': field, 'label': label, 'old': fmt_diff_val(old_v), 'new': fmt_diff_val(new_v)})
+
+                        compare('unit_name', 'Unit', it.unit_name, unit_name)
+                        compare('quantity', 'Quantity', it.quantity, qty)
+                        compare('box_count', 'Boxes', it.box_count, box_count)
+                        compare('weight', 'Weight (kg)', it.weight, weight)
+                        compare('total_weight', 'Total Weight (kg)', it.total_weight, total_weight)
+                        compare('unit_price', 'Sale Price (€)', Decimal(str(it.unit_price)).quantize(Decimal('0.01')), unit_price)
+                        compare('line_total', 'Total Price (€)', old_line_total, effective_line_total)
+                        compare('fulfillment_notes', 'Note', it.fulfillment_notes, fulfillment_notes)
+
+                        if diffs:
+                            it.unit_name = unit_name
+                            it.quantity = qty
+                            it.box_count = box_count
+                            it.weight = weight
+                            it.total_weight = total_weight
+                            it.unit_price = unit_price
+                            it.line_total_override = line_total_override
+                            it.fulfillment_notes = fulfillment_notes
+                            it.save(update_fields=[
+                                'unit_name', 'quantity', 'box_count', 'weight', 'total_weight',
+                                'unit_price', 'line_total_override', 'fulfillment_notes',
+                            ])
+                            audit_entries.append({
+                                'action': OrderAuditLog.ActionType.WHOLESALE_FULFILLMENT_EDIT,
+                                'order_item_id': it.id,
+                                'product_name': prod_name,
+                                'changes': diffs,
+                                'summary': f"{prod_name}: " + '; '.join(f"{d['label']} {d['old']} → {d['new']}" for d in diffs),
+                            })
+                    else:
+                        # Adding a new product row
+                        product_id = raw.get('product')
+                        if not product_id:
+                            raise serializers.ValidationError("New item requires a product ID.")
+                        prod = Product.objects.filter(id=product_id).first()
+                        if not prod:
+                            raise serializers.ValidationError(f"Product '{product_id}' not found.")
+
+                        new_it = OrderItem.objects.create(
+                            order=order,
+                            product=prod,
+                            quantity=qty,
+                            unit_price=unit_price,
+                            unit_name=unit_name or (prod.wholesale_unit or prod.unit or ''),
+                            base_unit_name=prod.wholesale_unit or prod.unit or '',
+                            box_count=box_count,
+                            weight=weight,
+                            total_weight=total_weight,
+                            line_total_override=line_total_override,
+                            fulfillment_notes=fulfillment_notes,
+                        )
+                        diffs = [
+                            {'field': 'quantity', 'label': 'Quantity', 'old': '—', 'new': str(qty)},
+                            {'field': 'unit_name', 'label': 'Unit', 'old': '—', 'new': fmt_diff_val(new_it.unit_name)},
+                            {'field': 'unit_price', 'label': 'Sale Price (€)', 'old': '—', 'new': str(unit_price)},
+                            {'field': 'line_total', 'label': 'Total Price (€)', 'old': '—', 'new': str(effective_line_total)},
+                        ]
+                        if box_count is not None:
+                            diffs.append({'field': 'box_count', 'label': 'Boxes', 'old': '—', 'new': str(box_count)})
+                        if total_weight is not None:
+                            diffs.append({'field': 'total_weight', 'label': 'Total Weight (kg)', 'old': '—', 'new': str(total_weight)})
+                        audit_entries.append({
+                            'action': OrderAuditLog.ActionType.ITEM_ADDED,
+                            'order_item_id': new_it.id,
+                            'product_name': prod.name,
+                            'changes': diffs,
+                            'summary': f"Added {prod.name} ({qty} {new_it.unit_name}, €{effective_line_total})",
+                        })
+
+                    new_subtotal += effective_line_total
+
+                # Handle removed items
+                for old_id, old_it in existing_map.items():
+                    if old_id not in seen_existing_ids:
+                        prod_name = old_it.product.name if old_it.product else (old_it.leftover_pack.name if old_it.leftover_pack else f"Item #{old_id}")
+                        old_lt = (
+                            old_it.line_total_override
+                            if old_it.line_total_override is not None
+                            else (Decimal(old_it.quantity) * Decimal(str(old_it.unit_price))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                        )
+                        audit_entries.append({
+                            'action': OrderAuditLog.ActionType.ITEM_REMOVED,
+                            'order_item_id': old_id,
+                            'product_name': prod_name,
+                            'changes': [
+                                {'field': 'quantity', 'label': 'Quantity', 'old': str(old_it.quantity), 'new': 'Removed'},
+                                {'field': 'line_total', 'label': 'Total Price (€)', 'old': str(old_lt), 'new': '0.00'},
+                            ],
+                            'summary': f"Removed {prod_name} ({old_it.quantity} {old_it.unit_name or ''}, €{old_lt})".strip(),
+                        })
+                        old_it.delete()
+
+                # Recalculate order totals
+                effective_promo = min(new_subtotal, old_promo)
+                order.cart_subtotal = new_subtotal.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.promo_discount = effective_promo.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                new_total = max(Decimal('0.00'), new_subtotal - effective_promo + delivery_fee).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.total_amount = new_total
+                order.save(update_fields=['cart_subtotal', 'promo_discount', 'total_amount'])
+
+                if new_total != old_total:
+                    audit_entries.append({
+                        'action': OrderAuditLog.ActionType.WHOLESALE_FULFILLMENT_EDIT,
+                        'order_item_id': None,
+                        'product_name': 'ORDER TOTAL',
+                        'changes': [
+                            {'field': 'cart_subtotal', 'label': 'Subtotal (€)', 'old': str(old_subtotal.quantize(Decimal('0.01'))), 'new': str(order.cart_subtotal)},
+                            {'field': 'total_amount', 'label': 'Grand Total (€)', 'old': str(old_total.quantize(Decimal('0.01'))), 'new': str(new_total)},
+                        ],
+                        'summary': f"Order total updated: €{old_total.quantize(Decimal('0.01'))} → €{new_total}",
+                    })
+
+                # Write immutable audit logs
+                for entry in audit_entries:
+                    OrderAuditLog.objects.create(
+                        order=order,
+                        order_number=order.order_number,
+                        order_item_id=entry['order_item_id'],
+                        product_name=entry['product_name'],
+                        action=entry['action'],
+                        actor=user,
+                        actor_name=actor_name,
+                        actor_email=actor_email,
+                        actor_role=actor_role,
+                        changes=entry['changes'],
+                        summary=entry['summary'],
+                        reason=reason,
+                        ip_address=ip_address,
+                    )
+
+                if audit_entries:
+                    OrderUpdate.objects.create(
+                        order=order,
+                        status=order.status,
+                        notes=f"Wholesale fulfillment details updated by {actor_name} ({actor_role})." + (f" Reason: {reason}" if reason else ""),
+                    )
+
+        except serializers.ValidationError as e:
+            detail = e.detail[0] if isinstance(e.detail, list) else e.detail
+            return Response({'detail': str(detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        order = Order.objects.select_related('user', 'wholesale_user', 'payment', 'fulfillment_store').prefetch_related(
+            'items__product', 'items__leftover_pack', 'items__color', 'items__size', 'updates'
+        ).get(pk=order.pk)
+        return Response(OrderReadSerializer(order, context={'request': request}).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='edit-items', permission_classes=[permissions.IsAuthenticated])
+    def edit_items(self, request, order_number=None):
+        """
+        Allows the order owner (Customer or WholesaleUser) to edit order items
+        (increase/decrease quantity, remove items, add new products or sub-units)
+        strictly while the order status is still PENDING (before admin sets PROCESSING).
+        """
+        import math
+        from decimal import Decimal, ROUND_HALF_UP
+        from django.db import transaction
+        from products.models import Product, DisplayUnit, Color, Size
+        from stores.models import LeftoverPack
+
+        user = request.user
+        is_wholesale_auth = user.__class__.__name__ == 'WholesaleUser'
+
+        try:
+            order = Order.objects.select_related('user', 'wholesale_user').prefetch_related(
+                'items__product', 'items__leftover_pack'
+            ).get(order_number=order_number)
+        except Order.DoesNotExist:
+            return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Strict ownership check
+        if is_wholesale_auth:
+            if order.wholesale_user_id != user.id:
+                return Response({'detail': 'You do not have permission to edit this order.'}, status=status.HTTP_403_FORBIDDEN)
+        else:
+            is_owner = order.user_id == user.id
+            if not is_owner:
+                return Response({'detail': 'You do not have permission to edit this order.'}, status=status.HTTP_403_FORBIDDEN)
+
+        # Strict status lock: only PENDING orders can be edited
+        if str(order.status or '').upper() != Order.OrderStatus.PENDING:
+            return Response(
+                {'detail': 'This order is already being processed and can no longer be edited.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        raw_items = request.data.get('items')
+        if not isinstance(raw_items, list) or len(raw_items) == 0:
+            return Response(
+                {'detail': 'An order must contain at least one item. To remove all items, cancel the order instead.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Determine order pricing/stock tier
+        if order.wholesale_user_id:
+            tier = str(getattr(order.wholesale_user, 'user_type', 'WHOLESALER') or 'WHOLESALER').upper()
+        elif order.user_id:
+            tier = str(getattr(order.user, 'user_type', 'CUSTOMER') or 'CUSTOMER').upper()
+        else:
+            tier = 'CUSTOMER'
+        is_wholesale_tier = tier in ('WHOLESALER', 'RESTAURANT') or bool(order.wholesale_user_id)
+
+        def get_stock_meta(prod):
+            if tier == 'WHOLESALER':
+                return bool(getattr(prod, 'is_unlimited_wholesale_stock', False)), 'wholesale_stock'
+            if tier == 'RESTAURANT':
+                return bool(getattr(prod, 'is_unlimited_restaurant_stock', False)), 'restaurant_stock'
+            return bool(getattr(prod, 'is_unlimited_stock', False)), 'stock'
+
+        def get_tier_base_price(prod):
+            if tier == 'WHOLESALER':
+                ws_disc = prod.wholesale_discount_price
+                ws_price = prod.wholesale_price
+                if ws_disc and ws_disc > Decimal('0.00') and (not ws_price or ws_price == Decimal('0.00') or ws_disc < ws_price):
+                    return ws_disc
+                if ws_price and ws_price > Decimal('0.00'):
+                    return ws_price
+            elif tier == 'RESTAURANT':
+                res_disc = prod.restaurant_discount_price
+                res_price = prod.restaurant_price
+                if res_disc and res_disc > Decimal('0.00') and (not res_price or res_price == Decimal('0.00') or res_disc < res_price):
+                    return res_disc
+                if res_price and res_price > Decimal('0.00'):
+                    return res_price
+            if prod.discount_price and prod.discount_price < prod.price:
+                return prod.discount_price
+            return prod.price
+
+        try:
+            with transaction.atomic():
+                # Re-lock order inside transaction to prevent race condition with admin status change
+                order = Order.objects.select_for_update().get(pk=order.pk)
+                if str(order.status or '').upper() != Order.OrderStatus.PENDING:
+                    return Response(
+                        {'detail': 'This order is already being processed and can no longer be edited.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                existing_items = list(order.items.select_related('product', 'leftover_pack').all())
+                old_subtotal = Decimal(str(order.cart_subtotal or '0.00'))
+                old_promo = Decimal(str(order.promo_discount or '0.00'))
+                old_total = Decimal(str(order.total_amount or '0.00'))
+                # Preserve original delivery fee component if any
+                delivery_fee = max(Decimal('0.00'), old_total - max(Decimal('0.00'), old_subtotal - old_promo))
+
+                # Snapshot existing prices so unchanged lines keep their originally agreed unit price
+                locked_prices = {}
+                for ei in existing_items:
+                    if ei.product_id:
+                        key = (str(ei.product_id), (ei.unit_name or '').strip().lower(), str(Decimal(str(ei.unit_factor or '1')).quantize(Decimal('0.0001'))))
+                        locked_prices[key] = Decimal(str(ei.unit_price))
+
+                # Restore stock for previous items first (locked atomically)
+                product_cache = {}
+                old_product_ids = {ei.product_id for ei in existing_items if ei.product_id}
+                for prod in Product.objects.select_for_update().filter(id__in=old_product_ids):
+                    product_cache[str(prod.id)] = prod
+
+                for ei in existing_items:
+                    if ei.product_id and str(ei.product_id) in product_cache:
+                        prod = product_cache[str(ei.product_id)]
+                        is_unlim, stock_field = get_stock_meta(prod)
+                        if not is_unlim:
+                            cur = getattr(prod, stock_field)
+                            if cur is not None:
+                                factor = Decimal(str(ei.unit_factor or '1'))
+                                restore_qty = ei.quantity if factor == Decimal('1.0000') else max(1, math.ceil(Decimal(ei.quantity) * factor))
+                                setattr(prod, stock_field, cur + restore_qty)
+
+                # Validate & build new item rows
+                prepared_items = []
+                new_subtotal = Decimal('0.00')
+
+                for raw in raw_items:
+                    if not isinstance(raw, dict):
+                        raise serializers.ValidationError("Invalid item format.")
+
+                    try:
+                        qty = int(raw.get('quantity', 0))
+                    except (TypeError, ValueError):
+                        raise serializers.ValidationError("Item quantity must be a valid integer.")
+                    if qty < 1:
+                        raise serializers.ValidationError("Each item quantity must be at least 1.")
+
+                    leftover_pack_id = raw.get('leftover_pack')
+                    product_id = raw.get('product')
+
+                    if leftover_pack_id and not product_id:
+                        pack = LeftoverPack.objects.filter(id=leftover_pack_id).first()
+                        if not pack:
+                            raise serializers.ValidationError(f"Leftover pack '{leftover_pack_id}' not found.")
+                        unit_price = Decimal(str(pack.price))
+                        new_subtotal += unit_price * qty
+                        prepared_items.append({
+                            'product': None,
+                            'leftover_pack': pack,
+                            'quantity': qty,
+                            'unit_price': unit_price,
+                            'unit_name': '',
+                            'unit_factor': Decimal('1.0000'),
+                            'base_unit_name': '',
+                            'color': None,
+                            'size': None,
+                        })
+                        continue
+
+                    if not product_id:
+                        raise serializers.ValidationError("Each item must specify a product.")
+
+                    pid_str = str(product_id)
+                    if pid_str not in product_cache:
+                        prod = Product.objects.select_for_update().filter(id=product_id).first()
+                        if not prod:
+                            raise serializers.ValidationError(f"Product '{product_id}' not found.")
+                        product_cache[pid_str] = prod
+                    prod = product_cache[pid_str]
+
+                    # Resolve DisplayUnit sub-unit safely for ALL tiers
+                    resolved_unit_name = ''
+                    resolved_unit_factor = Decimal('1.0000')
+                    resolved_base_unit = ''
+                    display_unit_id = raw.get('display_unit')
+                    raw_unit_name = (raw.get('unit_name') or '').strip()
+
+                    def _norm_u(val):
+                        s = (val or '').strip().lower()
+                        if s.startswith('per '):
+                            s = s[4:].strip()
+                        return s
+
+                    raw_base = (
+                        (prod.restaurant_unit if tier == 'RESTAURANT' else prod.wholesale_unit)
+                        if is_wholesale_tier
+                        else prod.unit
+                    ) or prod.wholesale_unit or prod.unit or ''
+                    resolved_base_unit = raw_base.strip()
+
+                    du = None
+                    if display_unit_id:
+                        du = DisplayUnit.objects.select_related('parent_unit').filter(id=display_unit_id).first()
+                    elif raw_unit_name:
+                        from django.db.models import Q
+                        du = DisplayUnit.objects.select_related('parent_unit').filter(
+                            Q(abbreviation__iexact=raw_unit_name) | Q(name__iexact=raw_unit_name)
+                        ).first()
+
+                    if du is not None:
+                        du_factor = Decimal(str(du.factor or '1')).quantize(Decimal('0.0001'))
+                        base_candidates = {
+                            _norm_u(prod.unit),
+                            _norm_u(prod.wholesale_unit) if is_wholesale_tier else '',
+                            _norm_u(prod.restaurant_unit) if tier == 'RESTAURANT' else '',
+                            _norm_u(resolved_base_unit),
+                        }
+                        base_candidates.discard('')
+
+                        du_abbr = _norm_u(du.abbreviation)
+                        du_name = _norm_u(du.name)
+                        du_matches_base = bool(base_candidates) and (
+                            (du_abbr and du_abbr in base_candidates)
+                            or (du_name and du_name in base_candidates)
+                        )
+                        du_parent_matches_base = False
+                        if du.parent_unit_id and base_candidates:
+                            p_abbr = _norm_u(du.parent_unit.abbreviation)
+                            p_name = _norm_u(du.parent_unit.name)
+                            du_parent_matches_base = (
+                                (p_abbr and p_abbr in base_candidates)
+                                or (p_name and p_name in base_candidates)
+                            )
+                        du_is_global_sub = du.parent_unit_id is None and du_factor != Decimal('1.0000')
+                        if du_matches_base:
+                            resolved_unit_name = (du.abbreviation or du.name or '').strip()
+                            resolved_unit_factor = Decimal('1.0000')
+                        elif du_parent_matches_base or du_is_global_sub:
+                            resolved_unit_name = (du.abbreviation or du.name or '').strip()
+                            resolved_unit_factor = du_factor
+                        else:
+                            raise serializers.ValidationError(
+                                f"Selected unit '{du.name}' is not valid for '{prod.name}'."
+                            )
+                    elif is_wholesale_tier or raw_unit_name:
+                        resolved_unit_name = raw_unit_name or resolved_base_unit
+
+                    # Stock check & deduction
+                    is_unlim, stock_field = get_stock_meta(prod)
+                    stock_to_deduct = (
+                        qty if resolved_unit_factor == Decimal('1.0000')
+                        else max(1, math.ceil(Decimal(qty) * resolved_unit_factor))
+                    )
+                    if not is_unlim:
+                        available = getattr(prod, stock_field)
+                        if available is not None and available < stock_to_deduct:
+                            raise serializers.ValidationError(
+                                f"Not enough stock for '{prod.name}'. Available: {available}, Required: {stock_to_deduct}."
+                            )
+                        if available is not None:
+                            setattr(prod, stock_field, max(0, available - stock_to_deduct))
+
+                    # Price calculation (reuse locked price for unchanged product+unit line, else compute from DB)
+                    lock_key = (pid_str, resolved_unit_name.lower(), str(resolved_unit_factor.quantize(Decimal('0.0001'))))
+                    if lock_key in locked_prices:
+                        unit_price = locked_prices[lock_key]
+                    else:
+                        base_price = Decimal(str(get_tier_base_price(prod)))
+                        unit_price = (base_price * resolved_unit_factor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+                    new_subtotal += unit_price * qty
+
+                    color_obj = Color.objects.filter(id=raw['color']).first() if raw.get('color') and str(raw['color']).isdigit() else None
+                    size_obj = Size.objects.filter(id=raw['size']).first() if raw.get('size') and str(raw['size']).isdigit() else None
+
+                    prepared_items.append({
+                        'product': prod,
+                        'leftover_pack': None,
+                        'quantity': qty,
+                        'unit_price': unit_price,
+                        'unit_name': resolved_unit_name,
+                        'unit_factor': resolved_unit_factor,
+                        'base_unit_name': resolved_base_unit,
+                        'color': color_obj,
+                        'size': size_obj,
+                    })
+
+                # Persist updated product stocks
+                for prod in product_cache.values():
+                    _, stock_field = get_stock_meta(prod)
+                    prod.save(update_fields=[stock_field])
+
+                # Replace order items atomically
+                order.items.all().delete()
+                for pi in prepared_items:
+                    OrderItem.objects.create(order=order, **pi)
+
+                effective_promo = min(new_subtotal, old_promo)
+                order.cart_subtotal = new_subtotal.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.promo_discount = effective_promo.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.total_amount = max(Decimal('0.00'), new_subtotal - effective_promo + delivery_fee).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.save(update_fields=['cart_subtotal', 'promo_discount', 'total_amount'])
+
+                OrderUpdate.objects.create(
+                    order=order,
+                    status=order.status,
+                    notes="Order items updated by customer before processing.",
+                )
+
+                # Record in immutable OrderAuditLog
+                try:
+                    ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', ''))[:64]
+                    OrderAuditLog.objects.create(
+                        order=order,
+                        order_number=order.order_number,
+                        product_name='ORDER ITEMS',
+                        action=OrderAuditLog.ActionType.CUSTOMER_ITEM_EDIT,
+                        actor=None if is_wholesale_auth else user,
+                        actor_name=(getattr(user, 'name', '') or getattr(user, 'contact_name', '') or order.customer_name or getattr(user, 'email', '')),
+                        actor_email=getattr(user, 'email', '') or order.customer_email,
+                        actor_role=tier,
+                        changes=[
+                            {'field': 'cart_subtotal', 'label': 'Subtotal (€)', 'old': str(old_subtotal.quantize(Decimal('0.01'))), 'new': str(order.cart_subtotal)},
+                            {'field': 'total_amount', 'label': 'Total (€)', 'old': str(old_total.quantize(Decimal('0.01'))), 'new': str(order.total_amount)},
+                            {'field': 'items_count', 'label': 'Items Count', 'old': str(len(existing_items)), 'new': str(len(prepared_items))},
+                        ],
+                        summary=f"Customer updated pending order: €{old_total.quantize(Decimal('0.01'))} → €{order.total_amount} ({len(prepared_items)} items)",
+                        ip_address=ip,
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to write customer edit audit log: {e}")
+
+                # Non-blocking admin alert
+                try:
+                    from accounts.notifications import send_admin_notification
+                    send_admin_notification(
+                        notification_type='admin_alert',
+                        title='Order Updated by Customer',
+                        message=f'Order #{order.order_number} was modified before processing. New Total: €{order.total_amount}',
+                        metadata={'orderNumber': str(order.order_number), 'icon': 'edit'},
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to send order-edited admin notification: {e}")
+
+        except serializers.ValidationError as e:
+            detail = e.detail[0] if isinstance(e.detail, list) else e.detail
+            return Response({'detail': str(detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Re-fetch with relations for clean serialized response
+        order = Order.objects.select_related('user', 'wholesale_user', 'payment', 'fulfillment_store').prefetch_related(
+            'items__product', 'items__leftover_pack', 'items__color', 'items__size', 'updates'
+        ).get(pk=order.pk)
+        return Response(OrderReadSerializer(order, context={'request': request}).data, status=status.HTTP_200_OK)
+
     @action(detail=False, methods=['post'], url_path='hide-orders')
     def hide_orders(self, request):
         """
@@ -787,14 +1426,324 @@ class OrderViewSet(viewsets.ModelViewSet):
         count = orders_to_hide.update(is_hidden_from_customer=True)
         return Response({'success': True, 'hidden_count': count}, status=status.HTTP_200_OK)
 
+    def _is_order_admin(self, user):
+        return bool(
+            user
+            and user.is_authenticated
+            and user.__class__.__name__ != 'WholesaleUser'
+            and (user.is_superuser or str(getattr(user, 'user_type', '') or '').upper() == 'ADMIN')
+        )
+
+    def _log_order_trash_action(self, request, order, action_type, summary):
+        try:
+            user = request.user if request and request.user.is_authenticated else None
+            user_type = str(getattr(user, 'user_type', '') or '').upper() if user else ''
+            actor_name = (getattr(user, 'name', '') or getattr(user, 'email', '') or 'System') if user else 'System'
+            actor_email = getattr(user, 'email', '') if user else ''
+            actor_role = 'ADMIN' if self._is_order_admin(user) else (user_type or 'SYSTEM')
+            ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', ''))[:64]
+            OrderAuditLog.objects.create(
+                order=None if action_type == OrderAuditLog.ActionType.ORDER_PERMANENT_DELETE else order,
+                order_number=order.order_number,
+                action=action_type,
+                actor=user if user and user.__class__.__name__ != 'WholesaleUser' else None,
+                actor_name=actor_name,
+                actor_email=actor_email,
+                actor_role=actor_role,
+                summary=summary,
+                ip_address=ip,
+            )
+        except Exception as e:
+            logger.error(f"Failed to record order trash audit log: {e}")
+
+    def destroy(self, request, *args, **kwargs):
+        """Soft-delete order -> move to Trash and audit."""
+        order = self.get_object()
+        order.is_deleted = True
+        order.deleted_at = timezone.now()
+        order.deleted_by = request.user if request.user.is_authenticated and request.user.__class__.__name__ != 'WholesaleUser' else None
+        order.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+        self._log_order_trash_action(
+            request,
+            order,
+            OrderAuditLog.ActionType.ORDER_DELETED,
+            f"Moved order {order.order_number} ({order.customer_name or 'Guest'}) to trash",
+        )
+        return Response({'detail': f'Order {order.order_number} moved to trash.'}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'], url_path='trash')
+    def trash(self, request):
+        """List soft-deleted orders in Trash."""
+        user = request.user
+        is_admin = self._is_order_admin(user)
+        is_staff = bool(user.is_authenticated and str(getattr(user, 'user_type', '') or '').upper() == 'STAFF')
+        if not is_admin:
+            if not is_staff:
+                return Response({'detail': 'Forbidden'}, status=status.HTTP_403_FORBIDDEN)
+            profile = getattr(user, 'staff_profile', None)
+            if not profile or not profile.can_delete_orders:
+                return Response({'detail': 'You do not have permission to view order trash.'}, status=status.HTTP_403_FORBIDDEN)
+
+        qs = Order.objects.filter(is_deleted=True).select_related(
+            'user', 'wholesale_user', 'shipping_address', 'shipping_method', 'payment', 'deleted_by'
+        ).prefetch_related(
+            'items__product', 'items__product__additional_images', 'items__color', 'items__size', 'updates'
+        ).order_by('-deleted_at')
+
+        if not is_admin:
+            staff_store = getattr(user.staff_profile, 'store', None)
+            if staff_store:
+                qs = qs.filter(items__product__stores=staff_store).distinct()
+            else:
+                qs = qs.none()
+
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(order_number__icontains=search)
+                | Q(customer_name__icontains=search)
+                | Q(customer_email__icontains=search)
+            )
+        serializer = OrderReadSerializer(qs, many=True, context={'request': request})
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='trash-count')
+    def trash_count(self, request):
+        user = request.user
+        if not self._is_order_admin(user):
+            is_staff = bool(user.is_authenticated and str(getattr(user, 'user_type', '') or '').upper() == 'STAFF')
+            if not (is_staff and getattr(getattr(user, 'staff_profile', None), 'can_delete_orders', False)):
+                return Response({'count': 0})
+        return Response({'count': Order.objects.filter(is_deleted=True).count()})
+
+    @action(detail=True, methods=['post'], url_path='restore')
+    def restore(self, request, order_number=None):
+        """Restore a soft-deleted order from Trash."""
+        user = request.user
+        if not self._is_order_admin(user):
+            is_staff = bool(user.is_authenticated and str(getattr(user, 'user_type', '') or '').upper() == 'STAFF')
+            if not (is_staff and getattr(getattr(user, 'staff_profile', None), 'can_delete_orders', False)):
+                return Response({'detail': 'You do not have permission to restore orders.'}, status=status.HTTP_403_FORBIDDEN)
+
+        order = Order.objects.filter(order_number=order_number, is_deleted=True).first()
+        if not order:
+            return Response({'detail': 'Trashed order not found.'}, status=status.HTTP_404_NOT_FOUND)
+        order.is_deleted = False
+        order.deleted_at = None
+        order.deleted_by = None
+        order.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+        self._log_order_trash_action(
+            request,
+            order,
+            OrderAuditLog.ActionType.ORDER_RESTORED,
+            f"Restored order {order.order_number} from trash",
+        )
+        return Response(OrderReadSerializer(order, context={'request': request}).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['delete'], url_path='permanent-delete')
+    def permanent_delete(self, request, order_number=None):
+        """Permanently delete a trashed order (Admin only)."""
+        if not self._is_order_admin(request.user):
+            return Response({'detail': 'Only admins can permanently delete orders.'}, status=status.HTTP_403_FORBIDDEN)
+        order = Order.objects.filter(order_number=order_number, is_deleted=True).first()
+        if not order:
+            return Response({'detail': 'Trashed order not found.'}, status=status.HTTP_404_NOT_FOUND)
+        order_num = order.order_number
+        self._log_order_trash_action(
+            request,
+            order,
+            OrderAuditLog.ActionType.ORDER_PERMANENT_DELETE,
+            f"Permanently deleted order {order_num} ({order.customer_name or 'Guest'})",
+        )
+        order.delete()
+        return Response({'detail': f'Order {order_num} permanently deleted.'}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='empty-trash')
+    def empty_trash(self, request):
+        """Permanently delete all orders in Trash (Admin only)."""
+        if not self._is_order_admin(request.user):
+            return Response({'detail': 'Only admins can empty order trash.'}, status=status.HTTP_403_FORBIDDEN)
+        trashed = list(Order.objects.filter(is_deleted=True))
+        for order in trashed:
+            self._log_order_trash_action(
+                request,
+                order,
+                OrderAuditLog.ActionType.ORDER_PERMANENT_DELETE,
+                f"Permanently deleted order {order.order_number} via Empty Trash",
+            )
+        count = len(trashed)
+        Order.objects.filter(is_deleted=True).delete()
+        return Response({'detail': f'{count} order(s) permanently deleted.', 'deleted_count': count}, status=status.HTTP_200_OK)
+
+    def _switch_pending_order_to_processing_on_print(self, request, order):
+        """Helper: transition a single PENDING order to PROCESSING with full audit trail & timeline update."""
+        from accounts.notifications import send_order_status_notification
+
+        old_status = str(order.status or '').upper()
+        if old_status != Order.OrderStatus.PENDING:
+            return False
+
+        user = request.user
+        is_admin = self._is_order_admin(user)
+        user_type = str(getattr(user, 'user_type', '') or '').upper()
+        actor_name = getattr(user, 'name', '') or getattr(user, 'email', '') or 'Admin'
+        actor_email = getattr(user, 'email', '')
+        actor_role = 'ADMIN' if is_admin else (user_type or 'STAFF')
+        ip = (
+            request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+            or request.META.get('REMOTE_ADDR', '')
+        )[:64]
+
+        order.status = Order.OrderStatus.PROCESSING
+        order.save(update_fields=['status'])
+
+        try:
+            OrderAuditLog.objects.create(
+                order=order,
+                order_number=order.order_number,
+                action=OrderAuditLog.ActionType.ORDER_STATUS_CHANGE,
+                actor=user if user.__class__.__name__ != 'WholesaleUser' else None,
+                actor_name=actor_name,
+                actor_email=actor_email,
+                actor_role=actor_role,
+                changes=[{
+                    'field': 'status',
+                    'label': 'Order Status',
+                    'old': old_status,
+                    'new': Order.OrderStatus.PROCESSING,
+                }],
+                summary=f"Order Status: {old_status} → {Order.OrderStatus.PROCESSING} (auto-switched on invoice print)",
+                reason="Invoice printed",
+                ip_address=ip,
+            )
+            OrderUpdate.objects.create(
+                order=order,
+                status=Order.OrderStatus.PROCESSING,
+                notes=f"Invoice printed by {actor_name} ({actor_role}) — status auto-switched from {old_status} to {Order.OrderStatus.PROCESSING}.",
+            )
+        except Exception as e:
+            logger.error(f"Failed to record print audit log for {order.order_number}: {e}")
+
+        try:
+            send_order_status_notification(order)
+        except Exception as e:
+            logger.error(f"Failed to send print status notification for {order.order_number}: {e}")
+
+        return True
+
+    @action(detail=True, methods=['post'], url_path='mark-printed', permission_classes=[permissions.IsAuthenticated])
+    def mark_printed(self, request, order_number=None):
+        """
+        When Admin (or Staff with can_change_order_status) prints an order invoice:
+        - If status is PENDING, auto-switch status to PROCESSING.
+        - Disables Customer & Staff order modification immediately (Admin can still edit anytime with audit).
+        - Records immutable OrderAuditLog + OrderUpdate timeline entry.
+        """
+        user = request.user
+        is_admin = self._is_order_admin(user)
+        is_auth_staff = False
+        if not is_admin and str(getattr(user, 'user_type', '') or '').upper() == 'STAFF':
+            try:
+                is_auth_staff = bool(user.staff_profile.can_change_order_status)
+            except Exception:
+                is_auth_staff = False
+
+        if not (is_admin or is_auth_staff):
+            return Response(
+                {'detail': 'You do not have permission to mark orders as printed/processing.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        with transaction.atomic():
+            order = (
+                Order.objects.select_for_update()
+                .filter(order_number=order_number, is_deleted=False)
+                .first()
+            )
+            if not order:
+                return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+            changed = self._switch_pending_order_to_processing_on_print(request, order)
+
+        order = Order.objects.select_related(
+            'user', 'wholesale_user', 'shipping_address', 'shipping_method', 'payment', 'deleted_by'
+        ).prefetch_related(
+            'items__product', 'items__product__additional_images', 'items__color', 'items__size', 'updates'
+        ).get(pk=order.pk)
+
+        return Response(
+            {
+                'status_changed': changed,
+                'status': order.status,
+                'order': OrderReadSerializer(order, context={'request': request}).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=['post'], url_path='mark-printed-bulk', permission_classes=[permissions.IsAuthenticated])
+    def mark_printed_bulk(self, request):
+        """Auto-switch all PENDING orders in a daily consolidated print batch to PROCESSING with audit logs."""
+        user = request.user
+        is_admin = self._is_order_admin(user)
+        is_auth_staff = False
+        if not is_admin and str(getattr(user, 'user_type', '') or '').upper() == 'STAFF':
+            try:
+                is_auth_staff = bool(user.staff_profile.can_change_order_status)
+            except Exception:
+                is_auth_staff = False
+
+        if not (is_admin or is_auth_staff):
+            return Response({'detail': 'Forbidden'}, status=status.HTTP_403_FORBIDDEN)
+
+        order_numbers = request.data.get('order_numbers') or []
+        if not isinstance(order_numbers, list) or not order_numbers:
+            return Response({'changed_count': 0, 'changed_orders': []}, status=status.HTTP_200_OK)
+
+        changed_orders = []
+        with transaction.atomic():
+            orders = list(
+                Order.objects.select_for_update()
+                .filter(order_number__in=order_numbers, is_deleted=False, status=Order.OrderStatus.PENDING)
+            )
+            for order in orders:
+                if self._switch_pending_order_to_processing_on_print(request, order):
+                    changed_orders.append(order.order_number)
+
+        return Response(
+            {'changed_count': len(changed_orders), 'changed_orders': changed_orders},
+            status=status.HTTP_200_OK,
+        )
+
     def perform_update(self, serializer):
         from accounts.notifications import send_order_status_notification
         
-        # Capture the old status from the existing instance
+        # Capture the old fields from the existing instance
         order = serializer.instance
         old_status = order.status
+        old_payment = order.payment_status
+        old_tracking = order.tracking_number or ''
         old_store = order.fulfillment_store
-        
+        old_store_id = order.fulfillment_store_id
+
+        # Granular permission enforcement for Staff before saving any changes
+        user = self.request.user if self.request and self.request.user.is_authenticated else None
+        user_type = str(getattr(user, 'user_type', '') or '').upper() if user else ''
+        if user_type == 'STAFF':
+            try:
+                profile = user.staff_profile
+            except Exception:
+                raise PermissionDenied("Staff profile not found.")
+            validated = serializer.validated_data
+            if 'status' in validated and str(validated['status'] or '').upper() != str(old_status or '').upper():
+                if not profile.can_change_order_status:
+                    raise PermissionDenied("You do not have permission to change order status.")
+            other_changed = (
+                ('payment_status' in validated and str(validated['payment_status'] or '').upper() != str(old_payment or '').upper())
+                or ('tracking_number' in validated and (validated['tracking_number'] or '') != old_tracking)
+                or ('fulfillment_store' in validated and getattr(validated['fulfillment_store'], 'id', None) != old_store_id)
+            )
+            if other_changed and not profile.can_update_orders:
+                raise PermissionDenied("You do not have permission to update payment status, tracking number, or fulfillment store.")
+
         # Save the updated instance
         updated_instance = serializer.save()
         
@@ -812,11 +1761,52 @@ class OrderViewSet(viewsets.ModelViewSet):
                             store_stock.stock = max(0, store_stock.stock - item.quantity)
                             store_stock.save(update_fields=['stock'])
                     elif item.leftover_pack:
-                        # Leftover packs don't have store-specific stock currently, deduct global stock
                         pack = item.leftover_pack
                         if pack.stock is not None and pack.stock > 0:
                             pack.stock = max(0, pack.stock - item.quantity)
                             pack.save(update_fields=['stock'])
+
+        # Record immutable audit log for status/payment/tracking/store changes
+        try:
+            changes = []
+            if new_status != old_status:
+                changes.append({'field': 'status', 'label': 'Order Status', 'old': old_status, 'new': new_status})
+            if updated_instance.payment_status != old_payment:
+                changes.append({'field': 'payment_status', 'label': 'Payment Status', 'old': old_payment, 'new': updated_instance.payment_status})
+            if (updated_instance.tracking_number or '') != old_tracking:
+                changes.append({'field': 'tracking_number', 'label': 'Tracking #', 'old': old_tracking or '—', 'new': updated_instance.tracking_number or '—'})
+            if updated_instance.fulfillment_store_id != old_store_id:
+                changes.append({'field': 'fulfillment_store', 'label': 'Fulfillment Store', 'old': str(old_store_id or '—'), 'new': str(updated_instance.fulfillment_store_id or '—')})
+            if changes:
+                actor_name = (getattr(user, 'name', '') or getattr(user, 'email', '') or 'System') if user else 'System'
+                actor_email = getattr(user, 'email', '') if user else ''
+                actor_role = (
+                    'ADMIN'
+                    if user and (getattr(user, 'is_superuser', False) or user_type == 'ADMIN')
+                    else (user_type if user_type else 'SYSTEM')
+                )
+                ip = (self.request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or self.request.META.get('REMOTE_ADDR', '')) if self.request else ''
+                summary = '; '.join(f"{c['label']}: {c['old']} → {c['new']}" for c in changes)
+                OrderAuditLog.objects.create(
+                    order=updated_instance,
+                    order_number=updated_instance.order_number,
+                    action=OrderAuditLog.ActionType.ORDER_STATUS_CHANGE,
+                    actor=user if user and user.__class__.__name__ != 'WholesaleUser' else None,
+                    actor_name=actor_name,
+                    actor_email=actor_email,
+                    actor_role=actor_role,
+                    changes=changes,
+                    summary=summary,
+                    ip_address=ip[:64],
+                )
+                if new_status != old_status:
+                    OrderUpdate.objects.create(
+                        order=updated_instance,
+                        status=new_status,
+                        notes=f"Status changed from {old_status} to {new_status} by {actor_name} ({actor_role}).",
+                    )
+        except Exception as e:
+            logger.error(f"Failed to record status change audit log: {e}")
 
         # Send instant notification via SSE if order status changed
         if new_status != old_status:
@@ -1165,18 +2155,37 @@ class OrderViewSet(viewsets.ModelViewSet):
                         product = Product.objects.filter(name__icontains=item['product_name']).first()
                     
                     if product:
+                        from decimal import Decimal, ROUND_HALF_UP
+                        from products.models import Size, DisplayUnit
+
+                        unit_name = str(item.get('unit_name') or item.get('size') or '').strip()
+                        unit_factor = Decimal('1.0000')
+                        base_unit_name = str(item.get('base_unit_name') or product.unit or '').strip()
+                        display_unit_id = item.get('display_unit')
+                        unit_price = item.get('unit_price', item.get('price', product.price))
+
+                        if display_unit_id:
+                            du = DisplayUnit.objects.filter(id=display_unit_id).first()
+                            if du is not None:
+                                unit_factor = Decimal(str(du.factor or '1')).quantize(Decimal('0.0001'))
+                                unit_name = (du.abbreviation or du.name or unit_name).strip()
+                                base_price = product.discount_price if (product.discount_price and product.discount_price < product.price) else product.price
+                                unit_price = (Decimal(str(base_price)) * unit_factor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
                         # Map size string to Size object
-                        size_name = item.get('size')
+                        size_name = unit_name or item.get('size')
                         size_obj = None
                         if size_name:
-                            from products.models import Size
                             size_obj, _ = Size.objects.get_or_create(name=size_name)
 
                         OrderItem.objects.create(
                             order=order,
                             product=product,
                             quantity=item.get('quantity', 1),
-                            unit_price=item.get('unit_price', item.get('price', product.price)),
+                            unit_price=unit_price,
+                            unit_name=unit_name,
+                            unit_factor=unit_factor,
+                            base_unit_name=base_unit_name,
                             size=size_obj
                         )
                 except Exception as e:
@@ -2226,3 +3235,64 @@ def order_invoice(request, order_number):
         return response
 
     return HttpResponse(html, content_type='text/html')
+
+
+class IsStrictAdmin(permissions.BasePermission):
+    """Allow only ADMIN / superuser accounts (never STAFF or wholesale users)."""
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if user.__class__.__name__ == 'WholesaleUser':
+            return False
+        ut = str(getattr(user, 'user_type', '') or '').upper()
+        if ut == 'STAFF':
+            return False
+        return bool(user.is_superuser or ut == 'ADMIN')
+
+
+class OrderAuditLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Immutable read-only audit log endpoint for administrators:
+    GET /api/orders/audit-logs/
+    """
+    serializer_class = OrderAuditLogSerializer
+    permission_classes = [IsStrictAdmin]
+    pagination_class = StandardResultsSetPagination
+
+    def get_queryset(self):
+        qs = OrderAuditLog.objects.select_related('order', 'actor').order_by('-created_at')
+        params = self.request.query_params
+
+        order_number = (params.get('order_number') or '').strip()
+        if order_number:
+            qs = qs.filter(order_number__icontains=order_number)
+
+        action = (params.get('action') or '').strip()
+        if action and action != 'ALL':
+            qs = qs.filter(action=action)
+
+        actor_role = (params.get('actor_role') or '').strip()
+        if actor_role and actor_role != 'ALL':
+            qs = qs.filter(actor_role__iexact=actor_role)
+
+        date_from = (params.get('date_from') or '').strip()
+        if date_from:
+            qs = qs.filter(created_at__date__gte=date_from)
+
+        date_to = (params.get('date_to') or '').strip()
+        if date_to:
+            qs = qs.filter(created_at__date__lte=date_to)
+
+        search = (params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(order_number__icontains=search)
+                | Q(product_name__icontains=search)
+                | Q(actor_name__icontains=search)
+                | Q(actor_email__icontains=search)
+                | Q(summary__icontains=search)
+                | Q(reason__icontains=search)
+            )
+
+        return qs

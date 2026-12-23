@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import api from "@/app/dashboard/_lib/api";
-import { Search, Loader2, ShoppingCart, Check, Package, RefreshCw, Pencil, Trash2, Eye, FileText, Receipt } from "lucide-react";
+import { Search, Loader2, ShoppingCart, Check, Package, RefreshCw, Pencil, Trash2, Eye, FileText, Receipt, Lock } from "lucide-react";
 import { useToastContext } from "@/app/dashboard/_components/Toaster";
 import DataTable from "@/app/dashboard/_components/DataTable";
 import Modal from "@/app/dashboard/_components/Modal";
@@ -12,6 +12,7 @@ import FormModal from "@/app/dashboard/_components/FormModal";
 import ConfirmDialog from "@/app/dashboard/_components/ConfirmDialog";
 import ProductForm from "@/app/dashboard/_components/ProductForm";
 import AdminCreateOrder from "@/app/dashboard/orders/_components/AdminCreateOrder";
+import WholesaleFulfillmentModal from "@/app/dashboard/_components/WholesaleFulfillmentModal";
 import { brandsService, colorsService, sizesService, subcategoriesService, categoriesService, shopsService } from "@/app/dashboard/_lib/services";
 
 function StatusBadge({ value }) {
@@ -43,11 +44,47 @@ const columns = [
   { key: "ordered_at", label: "Date", render: (v) => v ? new Date(v).toLocaleDateString() : "—" },
 ];
 
+function isOrderPending(order) {
+  return String(order?.status || "").toUpperCase() === "PENDING";
+}
+
 function TrackOrdersSection({ profile }) {
   const toast = useToastContext();
   const [editItem, setEditItem] = useState(null);
   const [deleteItem, setDeleteItem] = useState(null);
   const [viewItem, setViewItem] = useState(null);
+  const [fulfillmentItem, setFulfillmentItem] = useState(null);
+
+  const canChangeStatus = Boolean(profile?.can_change_order_status);
+  const canUpdateDetails = Boolean(profile?.can_update_orders);
+  const canOpenUpdateModal = canChangeStatus || canUpdateDetails;
+  const canEditWholesaleDetails = Boolean(profile?.can_edit_wholesale_order_details);
+
+  const updateOrderFields = [
+    ...(canChangeStatus
+      ? [{
+          key: "status", label: "Order Status", type: "select", required: true, options: [
+            { value: "PENDING", label: "Pending" },
+            { value: "PROCESSING", label: "Processing" },
+            { value: "SHIPPED", label: "Shipped" },
+            { value: "DELIVERED", label: "Delivered" },
+            { value: "CANCELLED", label: "Cancelled" },
+          ],
+        }]
+      : []),
+    ...(canUpdateDetails
+      ? [
+          {
+            key: "payment_status", label: "Payment Status", type: "select", required: true, options: [
+              { value: "UNPAID", label: "Unpaid" },
+              { value: "PAID", label: "Paid" },
+              { value: "REFUNDED", label: "Refunded" },
+            ],
+          },
+          { key: "tracking_number", label: "Tracking Number", placeholder: "Enter tracking number" },
+        ]
+      : []),
+  ];
 
   const { data: rawData, isLoading, error, mutate } = useSWR(
     "/api/orders/?ordering=-ordered_at",
@@ -80,8 +117,17 @@ function TrackOrdersSection({ profile }) {
           actions={(row) => (
             <div className="flex justify-end gap-2">
               <button onClick={() => setViewItem(row)} className="db-icon-btn cursor-pointer" title="View"><Eye size={14} /></button>
-              {profile?.can_update_orders && (
-                <button onClick={() => setEditItem(row)} className="db-icon-btn cursor-pointer" title="Update Status"><Pencil size={14} /></button>
+              {canOpenUpdateModal && (
+                <button
+                  onClick={() => setEditItem(row)}
+                  className="db-icon-btn cursor-pointer"
+                  title={canChangeStatus ? "Update Order Status" : "Update Order"}
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
+              {canEditWholesaleDetails && row.is_wholesale_order && isOrderPending(row) && (
+                <button onClick={() => setFulfillmentItem(row)} className="db-icon-btn text-[#00694C] hover:bg-emerald-50 cursor-pointer" title="Edit Wholesale Details"><Package size={14} /></button>
               )}
               {profile?.can_delete_orders && (
                 <button onClick={() => setDeleteItem(row)} className="db-icon-btn text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer" title="Delete"><Trash2 size={14} /></button>
@@ -92,41 +138,40 @@ function TrackOrdersSection({ profile }) {
       )}
 
       {/* Update Status Modal */}
-      <Modal open={!!editItem} onClose={() => setEditItem(null)} title="Update Order">
+      <Modal open={!!editItem} onClose={() => setEditItem(null)} title={canChangeStatus && !canUpdateDetails ? `Change Status · ${editItem?.order_number || ""}` : "Update Order"}>
         {editItem && (
-          <FormModal 
-            fields={[
-              { key: "status", label: "Order Status", type: "select", required: true, options: [
-                { value: "PENDING", label: "Pending" },
-                { value: "PROCESSING", label: "Processing" },
-                { value: "SHIPPED", label: "Shipped" },
-                { value: "DELIVERED", label: "Delivered" },
-                { value: "CANCELLED", label: "Cancelled" },
-              ]},
-              { key: "payment_status", label: "Payment Status", type: "select", required: true, options: [
-                { value: "UNPAID", label: "Unpaid" },
-                { value: "PAID", label: "Paid" },
-                { value: "REFUNDED", label: "Refunded" },
-              ]},
-              { key: "tracking_number", label: "Tracking Number", placeholder: "Enter tracking number" },
-            ]} 
-            initialValues={{ 
-              status: editItem.status, 
-              payment_status: editItem.payment_status, 
-              tracking_number: editItem.tracking_number || "" 
-            }} 
+          <FormModal
+            fields={updateOrderFields}
+            initialValues={{
+              ...(canChangeStatus ? { status: editItem.status } : {}),
+              ...(canUpdateDetails
+                ? {
+                    payment_status: editItem.payment_status,
+                    tracking_number: editItem.tracking_number || "",
+                  }
+                : {}),
+            }}
             onSubmit={async (values) => {
+              const payload = {};
+              if (canChangeStatus && values.status !== undefined) payload.status = values.status;
+              if (canUpdateDetails) {
+                if (values.payment_status !== undefined) payload.payment_status = values.payment_status;
+                if (values.tracking_number !== undefined) payload.tracking_number = values.tracking_number;
+              }
               try {
-                await api.patch(`/api/orders/${editItem.order_number}/`, values);
-                toast.success("Order updated");
+                const updated = await api.patch(`/api/orders/${editItem.order_number}/`, payload);
+                toast.success("Order updated & logged to audit");
                 setEditItem(null);
+                if (viewItem?.order_number === editItem.order_number && updated) {
+                  setViewItem(updated);
+                }
                 mutate();
               } catch (err) {
                 toast.error(err?.message || "Update failed");
                 throw err;
               }
-            }} 
-            submitLabel="Update" 
+            }}
+            submitLabel="Update"
           />
         )}
       </Modal>
@@ -138,22 +183,50 @@ function TrackOrdersSection({ profile }) {
         onConfirm={async () => {
           try {
             await api.delete(`/api/orders/${deleteItem.order_number}/`);
-            toast.success("Order deleted successfully");
+            toast.success("Order moved to trash");
             setDeleteItem(null);
             mutate();
           } catch (err) {
             toast.error(err?.message || "Delete failed");
           }
         }}
-        title="Delete Order"
-        message={`Are you sure you want to delete order ${deleteItem?.order_number}?`}
-        confirmLabel="Delete"
+        title="Move Order to Trash"
+        message={`Move order ${deleteItem?.order_number} to trash? Admins can restore it from the Trash tab.`}
+        confirmLabel="Move to Trash"
       />
 
       {/* View Order */}
           <Modal open={!!viewItem} onClose={() => setViewItem(null)} title={`Order Details: ${viewItem?.order_number}`} maxWidth="max-w-3xl">
             {viewItem && (
               <div className="space-y-4 pb-1">
+                {(canOpenUpdateModal || (canEditWholesaleDetails && viewItem.is_wholesale_order)) && (
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {canEditWholesaleDetails && viewItem.is_wholesale_order && (
+                      isOrderPending(viewItem) ? (
+                        <button
+                          type="button"
+                          onClick={() => setFulfillmentItem(viewItem)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00694C] hover:bg-[#085041] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Pencil size={13} /> Edit Wholesale Details (Unit / Qty / Weight / Price)
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-xs font-medium">
+                          <Lock size={12} /> Wholesale editing locked while status is {viewItem.status}
+                        </span>
+                      )
+                    )}
+                    {canOpenUpdateModal && (
+                      <button
+                        type="button"
+                        onClick={() => setEditItem(viewItem)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Pencil size={13} /> {canChangeStatus ? "Update Status" : "Update Order"}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Header: Status & Summary */}
                 <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-6 items-start sm:items-center justify-between shadow-sm">
@@ -348,6 +421,18 @@ function TrackOrdersSection({ profile }) {
               </div>
             )}
           </Modal>
+
+          <WholesaleFulfillmentModal
+            key={fulfillmentItem?.order_number || "staff-ws-fulfill"}
+            open={Boolean(fulfillmentItem)}
+            order={fulfillmentItem}
+            onClose={() => setFulfillmentItem(null)}
+            onSaved={(updated) => {
+              setViewItem(updated);
+              toast.success(`Order #${updated.order_number} updated & audited`);
+              mutate();
+            }}
+          />
     </div>
   );
 }

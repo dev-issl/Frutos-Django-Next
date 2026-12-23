@@ -85,7 +85,7 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
     }
   };
 
-  // Fetch Products
+  // Fetch Products & Display Units
   const url = storeId 
     ? `/api/products/products/?store=${storeId}&page_size=500` 
     : `/api/products/products/?page_size=500`;
@@ -95,9 +95,118 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
     (url) => api.get(url),
     { revalidateOnFocus: false }
   );
+  const { data: unitsRaw } = useSWR(
+    "/api/products/display-units/",
+    (u) => api.get(u),
+    { revalidateOnFocus: false }
+  );
 
   const products = Array.isArray(rawData) ? rawData : (rawData?.results || []);
+  const displayUnits = Array.isArray(unitsRaw) ? unitsRaw : (unitsRaw?.results || []);
   const allCategories = Array.from(new Set(products.map(p => p.category?.name).filter(Boolean))).sort();
+
+  const fmtFactor = (val) => {
+    const n = Number(val ?? 1);
+    if (!Number.isFinite(n)) return "1";
+    return parseFloat(n.toFixed(4)).toString();
+  };
+
+  const getProductBaseUnit = (product) => {
+    return String(product.unit || product.wholesale_unit || "kg").trim();
+  };
+
+  const getBasePrice = (product) => {
+    const disc = product.discount_price ? Number(product.discount_price) : 0;
+    const reg = Number(product.price || 0);
+    return disc > 0 && disc < reg ? disc : reg;
+  };
+
+  // Build available unit & sub-unit options for each product from Display Units
+  const getUnitOptions = (product) => {
+    const candidateNames = [product.unit, product.wholesale_unit, product.restaurant_unit]
+      .filter(Boolean)
+      .map((s) => String(s).trim());
+    const baseStr = getProductBaseUnit(product);
+    const baseNorms = candidateNames.map((s) => s.toLowerCase());
+
+    const matchedBase = displayUnits.find(
+      (u) =>
+        baseNorms.includes((u.abbreviation || "").trim().toLowerCase()) ||
+        baseNorms.includes((u.name || "").trim().toLowerCase())
+    );
+
+    const options = [];
+    const seenIds = new Set();
+
+    const baseOpt = {
+      key: matchedBase ? `du-${matchedBase.id}` : "base",
+      id: matchedBase?.id ?? null,
+      label: matchedBase ? (matchedBase.abbreviation || matchedBase.name) : baseStr.replace(/^per\s+/i, ""),
+      factor: 1,
+      isBase: true,
+      baseUnitName: matchedBase ? (matchedBase.abbreviation || matchedBase.name) : baseStr.replace(/^per\s+/i, ""),
+    };
+    options.push(baseOpt);
+    if (matchedBase) seenIds.add(matchedBase.id);
+
+    // Linked child sub-units (e.g., MEDIO CAJA linked to CAJA, GM linked to KG) and global sub-units
+    for (const u of displayUnits) {
+      if (seenIds.has(u.id)) continue;
+      const uFactor = Number(u.factor ?? 1);
+      if (!Number.isFinite(uFactor) || uFactor <= 0) continue;
+
+      const isLinked = Boolean(matchedBase && u.parent_unit && Number(u.parent_unit) === Number(matchedBase.id));
+      const isGlobalSub = !u.parent_unit && uFactor !== 1;
+      if (isLinked || isGlobalSub) {
+        seenIds.add(u.id);
+        options.push({
+          key: `du-${u.id}`,
+          id: u.id,
+          label: (u.abbreviation || u.name || "").trim(),
+          fullName: u.name,
+          factor: uFactor,
+          isBase: false,
+          baseUnitName: baseOpt.baseUnitName,
+        });
+      }
+    }
+
+    // Also include any other linked parent/sub display unit if product had no match
+    if (!matchedBase) {
+      for (const u of displayUnits) {
+        if (seenIds.has(u.id)) continue;
+        const uFactor = Number(u.factor ?? 1);
+        if (!Number.isFinite(uFactor) || uFactor <= 0) continue;
+        seenIds.add(u.id);
+        options.push({
+          key: `du-${u.id}`,
+          id: u.id,
+          label: (u.abbreviation || u.name || "").trim(),
+          fullName: u.name,
+          factor: uFactor,
+          isBase: uFactor === 1,
+          baseUnitName: baseOpt.baseUnitName,
+        });
+      }
+    }
+
+    return options;
+  };
+
+  const getActiveUnitOption = (product) => {
+    const opts = getUnitOptions(product);
+    const chosenKey = orderItems[product.id]?.unitKey;
+    if (chosenKey) {
+      const found = opts.find((o) => o.key === chosenKey);
+      if (found) return found;
+    }
+    return opts[0];
+  };
+
+  const getEffectivePrice = (product, unitOpt) => {
+    const opt = unitOpt || getActiveUnitOption(product);
+    return Math.round((getBasePrice(product) * Number(opt?.factor ?? 1) + Number.EPSILON) * 100) / 100;
+  };
 
   // Fetch Delivery Details on Mount
   useEffect(() => {
@@ -141,12 +250,18 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
       .filter(id => orderItems[id]?.selected && orderItems[id]?.qty > 0)
       .map(id => {
         const product = products.find(p => String(p.id) === id);
+        if (!product) return null;
+        const unitOpt = getActiveUnitOption(product);
+        const unitPrice = getEffectivePrice(product, unitOpt);
         return {
-          product: product,
-          qty: parseInt(orderItems[id].qty),
-          size: orderItems[id].size || "kg"
+          product,
+          qty: parseInt(orderItems[id].qty, 10) || 1,
+          size: unitOpt.label,
+          unitOpt,
+          unitPrice,
         };
-      });
+      })
+      .filter(Boolean);
   };
 
   const calculateTotalItems = () => {
@@ -160,8 +275,7 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
   const calculateSubtotal = () => {
     let total = 0;
     getSelectedItemsArray().forEach(item => {
-      const price = Number(item.product.price) || 0;
-      total += item.qty * price;
+      total += item.qty * Number(item.unitPrice || 0);
     });
     return total;
   };
@@ -228,7 +342,12 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
       const itemsPayload = getSelectedItemsArray().map(item => ({
         product_id: item.product.id,
         quantity: item.qty,
-        size: item.size
+        size: item.unitOpt?.label || item.size,
+        unit_name: item.unitOpt?.label || item.size,
+        unit_factor: item.unitOpt?.factor ?? 1,
+        base_unit_name: item.unitOpt?.baseUnitName || getProductBaseUnit(item.product),
+        ...(item.unitOpt?.id ? { display_unit: Number(item.unitOpt.id) } : {}),
+        unit_price: item.unitPrice,
       }));
 
       const dateObj = deliveryDates[selectedDate];
@@ -379,8 +498,13 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
                       {paginatedProducts.length === 0 ? (
                         <tr><td colSpan="7" className="text-center py-8 text-slate-500">No products found.</td></tr>
                       ) : (
-                        paginatedProducts.map(product => (
-                          <tr key={product.id} className="hover:bg-slate-50/50 transition-colors">
+                        paginatedProducts.map(product => {
+                          const unitOpts = getUnitOptions(product);
+                          const activeUnit = getActiveUnitOption(product);
+                          const basePrice = getBasePrice(product);
+                          const activePrice = getEffectivePrice(product, activeUnit);
+                          return (
+                          <tr key={product.id} className={`transition-colors ${orderItems[product.id]?.selected && orderItems[product.id]?.qty > 0 ? "bg-emerald-50/40" : "hover:bg-slate-50/50"}`}>
                             <td className="px-3 py-1.5 text-center whitespace-nowrap">
                               <input
                                 type="checkbox"
@@ -402,34 +526,53 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
                               <div className="truncate max-w-[150px] sm:max-w-[250px]">{product.name}</div>
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap hidden sm:table-cell">{product.category?.name || "—"}</td>
-                            <td className="px-3 py-1.5 font-medium whitespace-nowrap">€{Number(product.price).toLocaleString()}</td>
+                            <td className="px-3 py-1.5 font-medium whitespace-nowrap tabular-nums">
+                              <span className={!activeUnit.isBase ? "font-bold text-[#00694C]" : "text-slate-800"}>
+                                €{activePrice.toFixed(2)}
+                              </span>
+                              <span className="text-[11px] text-slate-400 ml-1">/ {activeUnit.label}</span>
+                              {!activeUnit.isBase && (
+                                <div className="text-[10px] text-[#00694C]/80 font-medium">
+                                  {fmtFactor(activeUnit.factor)}× €{basePrice.toFixed(2)}
+                                </div>
+                              )}
+                            </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
                               <div className="flex justify-center">
                                 <input
                                   type="number" min="0" placeholder="0"
                                   value={orderItems[product.id]?.qty || ""}
-                                  onChange={(e) => handleUpdateItem(product.id, "qty", parseInt(e.target.value) || 0)}
-                                  className="w-16 sm:w-20 px-2 py-1.5 text-sm text-center border border-slate-200 rounded focus:outline-none focus:border-[#00694C]"
+                                  onChange={(e) => handleUpdateItem(product.id, "qty", parseInt(e.target.value, 10) || 0)}
+                                  className="w-16 sm:w-20 px-2 py-1.5 text-sm text-center border border-slate-200 rounded focus:outline-none focus:border-[#00694C] tabular-nums"
                                 />
                               </div>
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
                               <div className="flex justify-center">
                                 <select
-                                  value={orderItems[product.id]?.size || "kg"}
-                                  onChange={(e) => handleUpdateItem(product.id, "size", e.target.value)}
-                                  className="w-20 sm:w-24 px-2 py-1.5 text-sm border border-slate-200 rounded focus:outline-none focus:border-[#00694C] bg-white cursor-pointer"
+                                  value={activeUnit.key}
+                                  onChange={(e) => {
+                                    const nextOpt = unitOpts.find((o) => o.key === e.target.value) || unitOpts[0];
+                                    handleUpdateItem(product.id, "unitKey", nextOpt.key);
+                                    handleUpdateItem(product.id, "size", nextOpt.label);
+                                  }}
+                                  className={`min-w-[100px] max-w-[155px] px-2 py-1.5 text-xs sm:text-sm font-medium border rounded focus:outline-none focus:border-[#00694C] cursor-pointer ${
+                                    !activeUnit.isBase
+                                      ? "bg-emerald-50 border-[#00694C] text-[#00694C]"
+                                      : "bg-white border-slate-200 text-slate-700"
+                                  }`}
                                 >
-                                  <option value="kg">kg</option>
-                                  <option value="g">g</option>
-                                  <option value="box">Box</option>
-                                  <option value="piece">Piece</option>
-                                  <option value="pack">Pack</option>
+                                  {unitOpts.map((opt) => (
+                                    <option key={opt.key} value={opt.key}>
+                                      {opt.isBase ? opt.label : `${opt.label} (${fmtFactor(opt.factor)}×)`}
+                                    </option>
+                                  ))}
                                 </select>
                               </div>
                             </td>
                           </tr>
-                        ))
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -559,10 +702,13 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
                       </div>
                       <div>
                         <p className="font-semibold text-slate-800 text-sm">{item.product.name}</p>
-                        <p className="text-xs text-slate-500">Qty: {item.qty} {item.size} × €{Number(item.product.price).toLocaleString()}</p>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          Qty: {item.qty} {item.size}
+                          {item.unitOpt && !item.unitOpt.isBase ? ` (${fmtFactor(item.unitOpt.factor)}×)` : ""} × €{Number(item.unitPrice || 0).toFixed(2)}
+                        </p>
                       </div>
                     </div>
-                    <p className="font-bold text-slate-800">€{(item.qty * Number(item.product.price)).toFixed(2)}</p>
+                    <p className="font-bold text-slate-800 tabular-nums">€{(item.qty * Number(item.unitPrice || 0)).toFixed(2)}</p>
                   </div>
                 ))}
               </div>

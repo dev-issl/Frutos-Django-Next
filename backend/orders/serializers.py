@@ -4,12 +4,13 @@ import traceback
 from rest_framework import serializers
 from django.db import transaction
 from django.contrib.auth import get_user_model
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+import math
 from .models import (
-    Order, OrderItem, OrderUpdate, ShippingMethod, OrderPayment,
+    Order, OrderItem, OrderUpdate, OrderAuditLog, ShippingMethod, OrderPayment,
     Coupon, ShippingTier, FreeShippingRule
 )
-from products.models import Product, Color, Size, CategoryMinimumOrderQuantity, Category
+from products.models import Product, Color, Size, DisplayUnit, CategoryMinimumOrderQuantity, Category
 from products.serializers import ColorSerializer, SizeSerializer
 from users.models import Address
 
@@ -23,13 +24,17 @@ logger = logging.getLogger(__name__)
 
 class OrderItemCreateSerializer(serializers.Serializer):
     """Single item in an order — product or leftover_pack is ID/UUID string."""
-    product       = serializers.UUIDField(required=False, allow_null=True)
-    leftover_pack = serializers.IntegerField(required=False, allow_null=True)
-    item_type     = serializers.CharField(required=False, default='product')
-    quantity      = serializers.IntegerField(min_value=1)
-    unit_price    = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
-    color         = serializers.CharField(allow_null=True, required=False, allow_blank=True)
-    size          = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    product        = serializers.UUIDField(required=False, allow_null=True)
+    leftover_pack  = serializers.IntegerField(required=False, allow_null=True)
+    item_type      = serializers.CharField(required=False, default='product')
+    quantity       = serializers.IntegerField(min_value=1)
+    unit_price     = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
+    display_unit   = serializers.IntegerField(required=False, allow_null=True)
+    unit_name      = serializers.CharField(max_length=120, allow_null=True, required=False, allow_blank=True)
+    unit_factor    = serializers.DecimalField(max_digits=10, decimal_places=4, required=False, allow_null=True)
+    base_unit_name = serializers.CharField(max_length=120, allow_null=True, required=False, allow_blank=True)
+    color          = serializers.CharField(allow_null=True, required=False, allow_blank=True)
+    size           = serializers.CharField(allow_null=True, required=False, allow_blank=True)
 
     def validate(self, data):
         item_type = data.get('item_type', 'product')
@@ -163,16 +168,122 @@ class OrderCreateSerializer(serializers.Serializer):
                         available_stock = product.stock
                         stock_field = 'stock'
 
+                    # Resolve DisplayUnit sub-unit multiplier safely from DB for ALL customer tiers
+                    is_wholesale_tier = (
+                        user_type in ('WHOLESALER', 'RESTAURANT')
+                        or (user is not None and user.__class__.__name__ == 'WholesaleUser')
+                    )
+                    resolved_unit_name = ''
+                    resolved_unit_factor = Decimal('1.0000')
+                    resolved_base_unit = ''
+                    display_unit_id = item_data.get('display_unit')
+
+                    def _norm_unit(val):
+                        s = (val or '').strip().lower()
+                        if s.startswith('per '):
+                            s = s[4:].strip()
+                        return s
+
+                    raw_base_unit = (
+                        (product.restaurant_unit if user_type == 'RESTAURANT' else product.wholesale_unit)
+                        if is_wholesale_tier
+                        else product.unit
+                    ) or product.wholesale_unit or product.unit or ''
+                    resolved_base_unit = raw_base_unit.strip()
+
+                    if display_unit_id:
+                        du = DisplayUnit.objects.select_related('parent_unit').filter(id=display_unit_id).first()
+                        if du is not None:
+                            du_factor = Decimal(str(du.factor or '1')).quantize(Decimal('0.0001'))
+                            # Match against product's base unit candidates (stripping leading "per ")
+                            base_candidates = {
+                                _norm_unit(product.unit),
+                                _norm_unit(product.wholesale_unit) if is_wholesale_tier else '',
+                                _norm_unit(product.restaurant_unit) if user_type == 'RESTAURANT' else '',
+                                _norm_unit(resolved_base_unit),
+                            }
+                            base_candidates.discard('')
+
+                            du_abbr = _norm_unit(du.abbreviation)
+                            du_name = _norm_unit(du.name)
+                            du_matches_base = bool(base_candidates) and (
+                                (du_abbr and du_abbr in base_candidates)
+                                or (du_name and du_name in base_candidates)
+                            )
+                            du_parent_matches_base = False
+                            if du.parent_unit_id and base_candidates:
+                                p_abbr = _norm_unit(du.parent_unit.abbreviation)
+                                p_name = _norm_unit(du.parent_unit.name)
+                                du_parent_matches_base = (
+                                    (p_abbr and p_abbr in base_candidates)
+                                    or (p_name and p_name in base_candidates)
+                                )
+                            du_is_global_sub = du.parent_unit_id is None and du_factor != Decimal('1.0000')
+
+                            if du_matches_base:
+                                resolved_unit_name = (du.abbreviation or du.name or '').strip()
+                                resolved_unit_factor = Decimal('1.0000')
+                            elif du_parent_matches_base or du_is_global_sub:
+                                resolved_unit_name = (du.abbreviation or du.name or '').strip()
+                                resolved_unit_factor = du_factor
+                            else:
+                                raise serializers.ValidationError(
+                                    f"Selected unit '{du.name}' is not valid for '{product.name}'."
+                                )
+                    elif is_wholesale_tier and resolved_base_unit:
+                        resolved_unit_name = resolved_base_unit
+
+                    stock_to_deduct = (
+                        qty if resolved_unit_factor == Decimal('1.0000')
+                        else max(1, math.ceil(Decimal(qty) * resolved_unit_factor))
+                    )
+
                     if not is_unlimited:
-                        if available_stock is not None and available_stock < qty:
-                            raise serializers.ValidationError(f"Not enough stock for '{product.name}'. Available: {available_stock}, Requested: {qty}")
+                        if available_stock is not None and available_stock < stock_to_deduct:
+                            raise serializers.ValidationError(
+                                f"Not enough stock for '{product.name}'. Available: {available_stock}, Required: {stock_to_deduct}"
+                            )
                         
                         # Deduct stock
                         if available_stock is not None:
-                            setattr(product, stock_field, max(0, available_stock - qty))
+                            setattr(product, stock_field, max(0, available_stock - stock_to_deduct))
                             product.save(update_fields=[stock_field])
                     
-                    if item_data.get('unit_price') is not None:
+                    # Always compute authoritative unit price on server for ANY sub-unit order
+                    if resolved_unit_factor != Decimal('1.0000'):
+                        if user_type == 'RESTAURANT':
+                            res_disc = product.restaurant_discount_price
+                            res_price = product.restaurant_price
+                            if res_disc and res_disc > Decimal('0.00') and (not res_price or res_price == Decimal('0.00') or res_disc < res_price):
+                                base_price = res_disc
+                            elif res_price and res_price > Decimal('0.00'):
+                                base_price = res_price
+                            elif product.wholesale_discount_price and product.wholesale_discount_price > Decimal('0.00'):
+                                base_price = product.wholesale_discount_price
+                            elif product.wholesale_price and product.wholesale_price > Decimal('0.00'):
+                                base_price = product.wholesale_price
+                            elif product.discount_price and product.discount_price < product.price:
+                                base_price = product.discount_price
+                            else:
+                                base_price = product.price
+                        elif user_type == 'WHOLESALER' or (user is not None and user.__class__.__name__ == 'WholesaleUser'):
+                            ws_disc = product.wholesale_discount_price
+                            ws_price = product.wholesale_price
+                            if ws_disc and ws_disc > Decimal('0.00') and (not ws_price or ws_price == Decimal('0.00') or ws_disc < ws_price):
+                                base_price = ws_disc
+                            elif ws_price and ws_price > Decimal('0.00'):
+                                base_price = ws_price
+                            elif product.discount_price and product.discount_price < product.price:
+                                base_price = product.discount_price
+                            else:
+                                base_price = product.price
+                        else:
+                            if product.discount_price and product.discount_price < product.price:
+                                base_price = product.discount_price
+                            else:
+                                base_price = product.price
+                        unit_price = (base_price * resolved_unit_factor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                    elif item_data.get('unit_price') is not None:
                         try:
                             unit_price = Decimal(str(item_data['unit_price']))
                         except Exception:
@@ -207,12 +318,15 @@ class OrderCreateSerializer(serializers.Serializer):
                     subtotal   = unit_price * qty
                     cart_subtotal += subtotal
                     cart_items.append({
-                        'item_type':  'product',
-                        'product':    product,
-                        'quantity':   qty,
-                        'unit_price': unit_price,
-                        'color_id':   item_data.get('color'),
-                        'size_id':    item_data.get('size'),
+                        'item_type':      'product',
+                        'product':        product,
+                        'quantity':       qty,
+                        'unit_price':     unit_price,
+                        'unit_name':      resolved_unit_name,
+                        'unit_factor':    resolved_unit_factor,
+                        'base_unit_name': resolved_base_unit,
+                        'color_id':       item_data.get('color'),
+                        'size_id':        item_data.get('size'),
                     })
                 elif item_type == 'pack':
                     from stores.models import LeftoverPack
@@ -357,12 +471,15 @@ class OrderCreateSerializer(serializers.Serializer):
                     product = item['product']
 
                     OrderItem.objects.create(
-                        order      = order,
-                        product    = product,
-                        quantity   = item['quantity'],
-                        unit_price = item['unit_price'],
-                        color      = color,
-                        size       = size,
+                        order          = order,
+                        product        = product,
+                        quantity       = item['quantity'],
+                        unit_price     = item['unit_price'],
+                        unit_name      = item.get('unit_name', ''),
+                        unit_factor    = item.get('unit_factor', Decimal('1.0000')),
+                        base_unit_name = item.get('base_unit_name', ''),
+                        color          = color,
+                        size           = size,
                     )
                 else:
                     pack = item['leftover_pack']
@@ -473,6 +590,18 @@ class OrderUpdateSerializer(serializers.ModelSerializer):
         fields = ['id', 'status', 'notes', 'timestamp']
 
 
+class OrderAuditLogSerializer(serializers.ModelSerializer):
+    action_display = serializers.CharField(source='get_action_display', read_only=True)
+
+    class Meta:
+        model = OrderAuditLog
+        fields = [
+            'id', 'order', 'order_number', 'order_item_id', 'product_name',
+            'action', 'action_display', 'actor', 'actor_name', 'actor_email',
+            'actor_role', 'changes', 'summary', 'reason', 'ip_address', 'created_at',
+        ]
+
+
 class OrderItemReadSerializer(serializers.ModelSerializer):
     product_name  = serializers.SerializerMethodField()
     product_image = serializers.SerializerMethodField()
@@ -485,7 +614,9 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'product', 'product_name', 'product_image', 'leftover_pack',
             'color', 'color_name', 'size', 'size_name',
-            'quantity', 'unit_price', 'line_total',
+            'quantity', 'unit_price', 'unit_name', 'unit_factor', 'base_unit_name',
+            'box_count', 'weight', 'total_weight', 'line_total_override', 'fulfillment_notes',
+            'line_total',
         ]
 
     def get_product_name(self, obj):
@@ -508,9 +639,13 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
         return None
 
     def get_line_total(self, obj):
+        if obj.line_total_override is not None:
+            return str(obj.line_total_override)
         return str(obj.quantity * obj.unit_price)
 
     def get_size_name(self, obj):
+        if obj.unit_name:
+            return obj.unit_name
         if obj.size:
             return obj.size.name
         if obj.product and obj.product.unit:
@@ -545,6 +680,7 @@ class OrderReadSerializer(serializers.ModelSerializer):
     fulfillment_store_name = serializers.CharField(source='fulfillment_store.name', read_only=True, default=None)
     fulfillment_store_code = serializers.CharField(source='fulfillment_store.store_code', read_only=True, default=None)
     wholesale_id           = serializers.CharField(source='wholesale_user.wholesale_id', read_only=True, default=None)
+    deleted_by_name        = serializers.CharField(source='deleted_by.name', read_only=True, default=None)
 
     # Writable fields for PATCH (admin status update)
     status         = serializers.CharField(required=False)
@@ -566,7 +702,8 @@ class OrderReadSerializer(serializers.ModelSerializer):
             'delivery_date', 'delivery_slot_label',
             'tracking_number', 'is_wholesale_order', 'user_type', 'fulfillment_store',
             'fulfillment_store_name', 'fulfillment_store_code', 'wholesale_id',
-            'ordered_at', 'items', 'payment', 'updates',
+            'ordered_at', 'is_deleted', 'deleted_at', 'deleted_by_name',
+            'items', 'payment', 'updates',
         ]
 
     def get_is_wholesale_order(self, obj):

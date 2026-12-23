@@ -34,6 +34,8 @@ import {
 } from 'lucide-react'
 import { isStoreOpen } from '@/lib/stores-api'
 import { useCart } from '@/app/context/CartContext'
+import { useSafeSession } from '@/lib/useSafeSession'
+import { useRouter } from 'next/navigation'
 
 const ICON_MAP = {
   ShoppingBasket,
@@ -385,7 +387,16 @@ export default function StoreDetailClient({ store }) {
   const heroImage =
     !heroSrcFailed && store?.image ? store.image : '/stores/hero_farm.webp'
 
+  const { data: session } = useSafeSession()
+  const router = useRouter()
+  const isWholesaleAccount = Boolean(session?.user?.accessToken || session?.user?.isApproved)
+
   const handleReserve = (pack) => {
+    if (isWholesaleAccount) {
+      setSelectedPack(null)
+      router.push('/wholesale/profile?tab=order_line')
+      return
+    }
     addItem({ ...pack, item_type: 'pack' }, pack.price, 1)
     setSelectedPack(null)
   }

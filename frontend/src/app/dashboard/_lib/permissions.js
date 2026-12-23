@@ -32,6 +32,7 @@ const ROUTE_PERMISSIONS = {
   "/dashboard": DASHBOARD_ROLES,
   "/dashboard/analytics": ADMIN_ROLES,
   "/dashboard/products": DASHBOARD_ROLES,
+  "/dashboard/stock-management": DASHBOARD_ROLES,
   "/dashboard/leftover-packs": DASHBOARD_ROLES,
   "/dashboard/orders": DASHBOARD_ROLES,
   "/dashboard/users": ADMIN_ROLES,
@@ -42,6 +43,7 @@ const ROUTE_PERMISSIONS = {
   "/dashboard/website": ADMIN_ROLES,
   "/dashboard/sections": ADMIN_ROLES,
   "/dashboard/import-export": ADMIN_ROLES,
+  "/dashboard/audit": [ROLES.ADMIN],
   "/dashboard/settings": ADMIN_ROLES,
 };
 

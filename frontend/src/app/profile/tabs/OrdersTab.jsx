@@ -173,6 +173,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { toast } from 'react-hot-toast'
 import StatusBadge from '../components/StatusBadge'
+import EditOrderModal from '@/app/components/EditOrderModal'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api'
 const fmt = (n) => Number(n || 0).toFixed(2)
@@ -210,11 +211,19 @@ function normalizeOrder(o) {
     fulfillment: 'delivery',
     items: (o.items || []).map(i => ({
       id: i.id,
+      product: i.product || null,
+      leftover_pack: i.leftover_pack || null,
       productName: i.product_name || i.productName,
       productImage: i.product_image || i.productImage,
       quantity: i.quantity,
       unitPrice: i.unit_price || i.unitPrice,
       lineTotal: i.line_total || i.lineTotal,
+      unit_name: i.unit_name || '',
+      unit_factor: i.unit_factor ?? 1,
+      base_unit_name: i.base_unit_name || '',
+      size_name: i.size_name || '',
+      color: i.color || null,
+      size: i.size || null,
     }))
   }
 }
@@ -418,6 +427,7 @@ export default function OrdersTab({ authFetch, initialOrders = null, onDeleteOrd
   const [expanded,     setExpanded]     = useState(null)
   const [confirmOrder, setConfirmOrder] = useState(null)   // { id, orderNumber } | null
   const [cancelling,   setCancelling]   = useState(false)
+  const [editOrder,    setEditOrder]    = useState(null)
   const [selectedOrders, setSelectedOrders] = useState([])
   const [isSelectionMode, setIsSelectionMode] = useState(false)
   const [isDeletingHistory, setIsDeletingHistory] = useState(false)
@@ -503,6 +513,22 @@ export default function OrdersTab({ authFetch, initialOrders = null, onDeleteOrd
 
   return (
     <>
+      {editOrder && (
+        <EditOrderModal
+          key={editOrder.id || editOrder.orderNumber}
+          open={Boolean(editOrder)}
+          order={editOrder}
+          authFetch={authFetch}
+          isWholesale={false}
+          onClose={() => setEditOrder(null)}
+          onSaved={(updatedRaw) => {
+            const normalized = normalizeOrder(updatedRaw)
+            setOrders(prev => prev.map(o => (o.orderNumber === normalized.orderNumber ? normalized : o)))
+            toast.success(`Order #${normalized.orderNumber} updated`)
+          }}
+        />
+      )}
+
       {confirmOrder && (
         <CancelModal
           orderNumber={confirmOrder.orderNumber}
@@ -632,8 +658,26 @@ export default function OrdersTab({ authFetch, initialOrders = null, onDeleteOrd
                   <p className="text-sm truncate" style={{ color: '#6d7a73', maxWidth: '60%' }}>
                     {order.items?.map(i => i.productName).join(', ')}
                   </p>
-                  <div className="flex items-center gap-3 flex-shrink-0">
+                  <div className="flex items-center gap-2 flex-shrink-0">
                     <p className="font-bold text-sm" style={{ color: '#151e13' }}>€{fmt(order.total)}</p>
+                    {String(order.status || '').toUpperCase() === 'PENDING' && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setEditOrder(order) }}
+                        title="Edit order"
+                        style={{
+                          background: 'none', border: '1.5px solid #D1FAE5', borderRadius: 8,
+                          padding: '4px 9px', cursor: 'pointer', color: '#00694C',
+                          fontSize: 11.5, fontWeight: 600, fontFamily: 'inherit',
+                          display: 'flex', alignItems: 'center', gap: 4,
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = '#ECFDF5'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'none'}
+                      >
+                        <span className="material-symbols-outlined" style={{ fontSize: 13 }}>edit</span>
+                        Edit
+                      </button>
+                    )}
                     {cancellable && (
                       <button
                         onClick={(e) => handleCancelClick(e, order)}
@@ -727,9 +771,27 @@ export default function OrdersTab({ authFetch, initialOrders = null, onDeleteOrd
                     </div>
                   </div>
 
-                  {/* Cancel button (expanded footer) */}
+                  {/* Edit / Cancel buttons (expanded footer) */}
                   {cancellable && (
-                    <div className="p-4 md:p-5 flex justify-end">
+                    <div className="p-4 md:p-5 flex justify-end gap-2.5 flex-wrap">
+                      {String(order.status || '').toUpperCase() === 'PENDING' && (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setEditOrder(order) }}
+                          style={{
+                            background: '#00694C', border: '1.5px solid #00694C',
+                            borderRadius: 10, padding: '8px 16px',
+                            cursor: 'pointer', color: '#ffffff',
+                            fontSize: 13, fontWeight: 600, fontFamily: 'inherit',
+                            display: 'flex', alignItems: 'center', gap: 6,
+                          }}
+                          onMouseEnter={e => e.currentTarget.style.background = '#085041'}
+                          onMouseLeave={e => e.currentTarget.style.background = '#00694C'}
+                        >
+                          <span className="material-symbols-outlined" style={{ fontSize: 15 }}>edit</span>
+                          Edit Order
+                        </button>
+                      )}
                       <button
                         onClick={(e) => handleCancelClick(e, order)}
                         style={{

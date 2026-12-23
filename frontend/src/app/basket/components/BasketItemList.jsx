@@ -52,7 +52,7 @@ export default function BasketItemList({ items, updateQty, removeItem }) {
 
         return (
           <div
-            key={`${item.id}-${item.item_type || 'product'}`}
+            key={`${item.id}-${item.item_type || 'product'}-${item.selected_unit_key || 'base'}`}
             className="flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-4 p-3.5 sm:p-4 rounded-[18px] bg-white border border-[#E5EAE0] transition-colors duration-200 hover:border-[#CFD8C7]"
           >
             {/* Clean Product Thumbnail */}
@@ -138,7 +138,7 @@ export default function BasketItemList({ items, updateQty, removeItem }) {
 
                 {isWholesaleItem && (
                   <span className="text-[11px] font-semibold text-[#6D28D9] bg-[#F3EFFE] px-2 py-0.5 rounded-full">
-                    €{effectivePrice.toFixed(2)} / unit
+                    €{effectivePrice.toFixed(2)} / {item.selected_unit_name || 'unit'}
                   </span>
                 )}
 
@@ -156,7 +156,7 @@ export default function BasketItemList({ items, updateQty, removeItem }) {
                 <button
                   type="button"
                   onClick={() =>
-                    updateQty(item.id, Math.max(minQty, item.qty - 1), item.item_type || 'product')
+                    updateQty(item.id, Math.max(minQty, item.qty - 1), item.item_type || 'product', item.selected_unit_key ?? null)
                   }
                   disabled={item.qty <= minQty}
                   aria-label="Decrease quantity"
@@ -179,7 +179,8 @@ export default function BasketItemList({ items, updateQty, removeItem }) {
                     updateQty(
                       item.id,
                       maxStock < Infinity ? Math.min(maxStock, item.qty + 1) : item.qty + 1,
-                      item.item_type || 'product'
+                      item.item_type || 'product',
+                      item.selected_unit_key ?? null
                     )
                   }
                   disabled={maxStock < Infinity && item.qty >= maxStock}
@@ -196,7 +197,7 @@ export default function BasketItemList({ items, updateQty, removeItem }) {
 
               <button
                 type="button"
-                onClick={() => removeItem(item.id, item.item_type || 'product')}
+                onClick={() => removeItem(item.id, item.item_type || 'product', item.selected_unit_key ?? null)}
                 aria-label="Remove item"
                 className="w-10 h-10 rounded-full border border-[#DFE4D7] bg-white flex items-center justify-center text-[#5A6B60] hover:text-[#BA1A1A] hover:border-[#E5B8B8] active:scale-95 transition-all cursor-pointer"
               >

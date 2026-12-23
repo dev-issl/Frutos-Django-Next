@@ -53,8 +53,79 @@ function RichContent({ html, className = '', style = {} }) {
   )
 }
 
-function useUnitSelector(product) {
-  const unitOptions = product.unitOptions ?? []
+function normalizeUnitToken(val) {
+  const s = String(val || '').trim().toLowerCase()
+  return s.startsWith('per ') ? s.slice(4).trim() : s
+}
+
+function fmtUnitFactor(val) {
+  const n = Number(val ?? 1)
+  if (!Number.isFinite(n)) return '1'
+  return parseFloat(n.toFixed(4)).toString()
+}
+
+function buildDisplayUnitOptions(product, displayUnits = []) {
+  const baseStr = String(product?.unit || '').trim()
+  const baseNorm = normalizeUnitToken(baseStr)
+  if (!Array.isArray(displayUnits) || displayUnits.length === 0) return []
+
+  const matchedBase = baseNorm
+    ? displayUnits.find(
+        (u) =>
+          normalizeUnitToken(u.abbreviation) === baseNorm ||
+          normalizeUnitToken(u.name) === baseNorm
+      )
+    : null
+
+  const basePrice = Number(product?.price || 0)
+  const subUnits = []
+  const seenIds = new Set(matchedBase ? [matchedBase.id] : [])
+
+  for (const u of displayUnits) {
+    if (seenIds.has(u.id)) continue
+    const f = Number(u.factor ?? 1)
+    if (!Number.isFinite(f) || f <= 0) continue
+    const isLinked = Boolean(matchedBase && u.parent_unit && Number(u.parent_unit) === Number(matchedBase.id))
+    const isGlobalSub = !u.parent_unit && f !== 1
+    if (isLinked || isGlobalSub) {
+      seenIds.add(u.id)
+      const shortLabel = (u.abbreviation || u.name || '').trim()
+      subUnits.push({
+        id: `du-${u.id}`,
+        display_unit_id: u.id,
+        label: shortLabel,
+        full_label: u.name || shortLabel,
+        factor: f,
+        is_default: false,
+        is_base: false,
+        base_unit_name: matchedBase ? (matchedBase.abbreviation || matchedBase.name) : baseStr,
+        price: Math.round((basePrice * f + Number.EPSILON) * 100) / 100,
+        wholesale_price: null,
+      })
+    }
+  }
+
+  if (subUnits.length === 0) return []
+  subUnits.sort((a, b) => b.factor - a.factor)
+
+  const baseOption = {
+    id: matchedBase ? `du-${matchedBase.id}` : 'base',
+    display_unit_id: matchedBase?.id ?? null,
+    label: matchedBase ? (matchedBase.abbreviation || matchedBase.name) : (baseStr || 'unit'),
+    full_label: matchedBase?.name || baseStr || 'unit',
+    factor: 1,
+    is_default: true,
+    is_base: true,
+    base_unit_name: matchedBase ? (matchedBase.abbreviation || matchedBase.name) : baseStr,
+    price: basePrice,
+    wholesale_price: null,
+  }
+  return [baseOption, ...subUnits]
+}
+
+function useUnitSelector(product, displayUnits = []) {
+  const nativeUnits = product.unitOptions ?? []
+  const unitOptions = nativeUnits.length > 0 ? nativeUnits : buildDisplayUnitOptions(product, displayUnits)
   const hasUnits = unitOptions.length > 0
 
   const defaultUnit = unitOptions.find((u) => u.is_default) ?? unitOptions[0] ?? null
@@ -108,7 +179,7 @@ function UnitSelector({ unitOptions, hasUnits, selectedUnitId, onChange, fallbac
       >
         {unitOptions.map((u) => (
           <option key={u.id} value={u.id.toString()}>
-            {u.label} — €{Number(u.price).toFixed(2)}
+            {u.is_base === false ? `${u.label} (${fmtUnitFactor(u.factor)}×)` : u.label} — €{Number(u.price).toFixed(2)}
           </option>
         ))}
       </select>
@@ -350,10 +421,27 @@ function parseNutritionInfo(raw) {
 export default function ProductDetailClient({ product: initialProduct, related }) {
   const { data: session } = useSafeSession()
   const { getAccess } = useAuth()
+  const isWholesaleAccount = Boolean(session?.user?.accessToken || session?.user?.isApproved)
 
   const [product, setProduct] = useState(initialProduct)
+  const [displayUnits, setDisplayUnits] = useState([])
   const refetchAttemptedRef = useRef(false)
   const localToken = session?.user?.accessToken || getAccess() || null
+
+  useEffect(() => {
+    let mounted = true
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api').replace(/\/$/, '')
+    fetch(`${apiBase}/products/display-units/`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (!mounted) return
+        setDisplayUnits(Array.isArray(data) ? data : (data?.results || []))
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     if (localToken && !product.wholesalePrice && !refetchAttemptedRef.current) {
@@ -376,7 +464,7 @@ export default function ProductDetailClient({ product: initialProduct, related }
     handleUnitChange,
     retailPrice,
     wholesaleUnitPrice,
-  } = useUnitSelector(product)
+  } = useUnitSelector(product, displayUnits)
 
   const displayPrice = wholesaleUnitPrice ?? retailPrice
   const isWholesalePrice = !!wholesaleUnitPrice
@@ -453,20 +541,46 @@ export default function ProductDetailClient({ product: initialProduct, related }
       : null
 
   function handleAddToCart() {
+    if (isWholesaleAccount) {
+      window.location.href = '/wholesale/profile?tab=order_line'
+      return
+    }
     if (!effectiveInStock) return
+    const unitFactor = Number(selectedUnit?.factor ?? 1)
+    const unitKey = selectedUnit?.display_unit_id ? `du-${selectedUnit.display_unit_id}` : (selectedUnit?.id ? String(selectedUnit.id) : '')
+    const stockNeeded = unitFactor === 1 ? qty : Math.max(1, Math.ceil(qty * unitFactor))
+
     if (maxStock < Infinity) {
       const existingItem = items.find(
-        (i) => i.id === product.id && (i.item_type || 'product') === (product.item_type || 'product')
+        (i) =>
+          i.id === product.id &&
+          (i.item_type || 'product') === (product.item_type || 'product') &&
+          (i.selected_unit_key || '') === unitKey
       )
-      const currentCartQty = existingItem ? existingItem.qty : 0
-      if (currentCartQty + qty > maxStock) {
+      const currentCartUnits = existingItem
+        ? Math.max(1, Math.ceil(existingItem.qty * Number(existingItem.selected_unit_factor ?? 1)))
+        : 0
+      if (currentCartUnits + stockNeeded > maxStock) {
         setShowStockError(true)
         setTimeout(() => setShowStockError(false), 3500)
         return
       }
     }
 
-    addItem({ ...product, unit: selectedUnit?.label || product.unit }, displayPrice, qty)
+    addItem(
+      {
+        ...product,
+        unit: selectedUnit?.label || product.unit,
+        selected_unit_key: unitKey,
+        display_unit_id: selectedUnit?.display_unit_id ?? null,
+        selected_unit_name: selectedUnit?.label || '',
+        selected_unit_factor: unitFactor,
+        base_unit_name: selectedUnit?.base_unit_name || product.unit || '',
+        effectivePrice: displayPrice,
+      },
+      displayPrice,
+      qty
+    )
     setAdded(true)
     setTimeout(() => setAdded(false), 2000)
   }
@@ -1008,7 +1122,16 @@ export default function ProductDetailClient({ product: initialProduct, related }
 
             {/* Add to Cart + Heart Wishlist Buttons */}
             <div className="mt-5 flex items-center gap-3">
-              {effectiveInStock ? (
+              {isWholesaleAccount ? (
+                <Link
+                  href="/wholesale/profile?tab=order_line"
+                  className="flex-1 h-[48px] sm:h-[50px] rounded-full text-white font-semibold text-[14.5px] flex items-center justify-center gap-2 transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.985] no-underline"
+                  style={{ background: 'linear-gradient(135deg, #0B462B 0%, #155B3A 100%)' }}
+                >
+                  <span>Order from Wholesale Dashboard</span>
+                  <ChevronRight className="w-4 h-4" />
+                </Link>
+              ) : effectiveInStock ? (
                 <button
                   type="button"
                   onClick={handleAddToCart}
@@ -1040,12 +1163,12 @@ export default function ProductDetailClient({ product: initialProduct, related }
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={handleWishlistToggle}
-                aria-label={savedInWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
-                className="w-[48px] h-[48px] sm:w-[50px] sm:h-[50px] rounded-full bg-white border border-[#CFD8CA] hover:border-[#0B462B] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-              >
+                <button
+                  type="button"
+                  onClick={handleWishlistToggle}
+                  aria-label={savedInWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+                  className="w-[48px] h-[48px] sm:w-[50px] sm:h-[50px] rounded-full bg-white border border-[#CFD8CA] hover:border-[#0B462B] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                >
                 <Heart
                   className="w-5 h-5"
                   color={savedInWishlist ? '#B91C1C' : '#1E3A2A'}
@@ -1613,15 +1736,20 @@ export default function ProductDetailClient({ product: initialProduct, related }
           <button
             type="button"
             onClick={handleAddToCart}
-            disabled={!effectiveInStock}
+            disabled={!isWholesaleAccount && !effectiveInStock}
             className="flex-1 h-[48px] flex items-center justify-center gap-2 rounded-full font-semibold text-white text-[14.5px] cursor-pointer disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed"
             style={
-              effectiveInStock
+              isWholesaleAccount || effectiveInStock
                 ? { background: added ? '#195E38' : 'linear-gradient(135deg, #0B462B 0%, #155B3A 100%)' }
                 : {}
             }
           >
-            {effectiveInStock ? (
+            {isWholesaleAccount ? (
+              <>
+                <span>Go to Order Line</span>
+                <ChevronRight className="w-4 h-4" />
+              </>
+            ) : effectiveInStock ? (
               added ? (
                 <>
                   <Check className="w-4 h-4" />

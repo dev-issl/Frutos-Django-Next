@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Eye, FileText, Pencil, Trash2, Receipt, AlertCircle, RefreshCw, Plus, BarChart2 } from "lucide-react";
+import { Eye, FileText, Pencil, Trash2, Receipt, AlertCircle, RefreshCw, Plus, BarChart2, RotateCcw, Printer } from "lucide-react";
 import Container from "@/app/dashboard/_components/Container";
 import DataTable from "@/app/dashboard/_components/DataTable";
 import Modal from "@/app/dashboard/_components/Modal";
@@ -15,6 +15,8 @@ import { ordersService, storesService } from "@/app/dashboard/_lib/services";
 import api from "@/app/dashboard/_lib/api";
 import AdminCreateOrder from "./_components/AdminCreateOrder";
 import OrdersReportModal from "./_components/OrdersReportModal";
+import OrderPrintModal from "./_components/OrderPrintModal";
+import WholesaleFulfillmentModal from "@/app/dashboard/_components/WholesaleFulfillmentModal";
 
 const PAGE_SIZE = 20;
 
@@ -90,7 +92,26 @@ export default function OrdersPage() {
   const [isCreating, setIsCreating] = useState(false);
   const [viewItem, setViewItem] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [fulfillmentItem, setFulfillmentItem] = useState(null);
   const [editItem, setEditItem] = useState(null);
+  const [printItem, setPrintItem] = useState(null);
+  const [activeTab, setActiveTab] = useState("active"); // "active" | "trash"
+  const [permDeleteItem, setPermDeleteItem] = useState(null);
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
+
+  const { data: trashCountRes, mutate: mutateTrashCount } = useSWR(
+    "orders-trash-count",
+    () => api.get("/api/orders/trash-count/"),
+    { revalidateOnFocus: false }
+  );
+  const trashCount = trashCountRes?.count ?? 0;
+
+  const { data: trashRaw, isLoading: trashLoading, mutate: mutateTrash } = useSWR(
+    activeTab === "trash" ? "orders-trash-list" : null,
+    () => api.get("/api/orders/trash/"),
+    { revalidateOnFocus: false }
+  );
+  const trashOrders = Array.isArray(trashRaw) ? trashRaw : (trashRaw?.results || []);
 
   const openOrderDrawer = (row) => {
     setViewItem(row);
@@ -266,11 +287,13 @@ export default function OrdersPage() {
   const handleDelete = async () => {
     try {
       await api.delete(`/api/orders/${deleteItem.order_number}/`);
-      toast.success("Order deleted");
+      toast.success(`Order ${deleteItem.order_number} moved to trash`);
       setDeleteItem(null);
       mutate();
+      mutateTrashCount();
+      if (activeTab === "trash") mutateTrash();
     } catch (err) {
-      toast.error(err?.message || "Delete failed");
+      toast.error(err?.message || "Failed to move order to trash");
     }
   };
 
@@ -278,13 +301,60 @@ export default function OrdersPage() {
     setShowBulkDeleteConfirm(false);
     try {
       await Promise.all(selectedOrders.map(id => api.delete(`/api/orders/${id}/`)));
-      toast.success(`${selectedOrders.length} orders deleted`);
+      toast.success(`${selectedOrders.length} orders moved to trash`);
       setSelectedOrders([]);
       mutate();
+      mutateTrashCount();
     } catch (err) {
       toast.error(err?.message || "Bulk delete failed");
     }
   };
+
+  const handleRestoreOrder = async (row) => {
+    try {
+      await api.post(`/api/orders/${row.order_number}/restore/`, {});
+      toast.success(`Order ${row.order_number} restored`);
+      mutateTrash();
+      mutateTrashCount();
+      mutate();
+    } catch (err) {
+      toast.error(err?.message || "Restore failed");
+    }
+  };
+
+  const handlePermanentDeleteOrder = async () => {
+    if (!permDeleteItem) return;
+    try {
+      await api.delete(`/api/orders/${permDeleteItem.order_number}/permanent-delete/`);
+      toast.success(`Order ${permDeleteItem.order_number} permanently deleted`);
+      setPermDeleteItem(null);
+      mutateTrash();
+      mutateTrashCount();
+    } catch (err) {
+      toast.error(err?.message || "Permanent delete failed");
+    }
+  };
+
+  const handleEmptyOrderTrash = async () => {
+    try {
+      const res = await api.post("/api/orders/empty-trash/", {});
+      toast.success(res?.detail || "Order trash emptied");
+      setEmptyTrashOpen(false);
+      mutateTrash();
+      mutateTrashCount();
+    } catch (err) {
+      toast.error(err?.message || "Failed to empty trash");
+    }
+  };
+
+  const trashColumns = [
+    { key: "order_number", label: "Order #", render: (v) => <span className="font-semibold text-slate-700">{v}</span> },
+    { key: "customer_name", label: "Customer", render: (v) => v || "Guest" },
+    { key: "total_amount", label: "Total", render: (v) => `€${Number(v || 0).toLocaleString()}` },
+    { key: "status", label: "Status", render: (v) => <StatusBadge value={v} /> },
+    { key: "deleted_at", label: "Deleted At", render: (v) => v ? new Date(v).toLocaleString() : "—" },
+    { key: "deleted_by_name", label: "Deleted By", render: (v) => v || "—" },
+  ];
 
   return (
     <Container
@@ -304,6 +374,14 @@ export default function OrdersPage() {
             >
               <Trash2 className="w-4 h-4" /> Delete Selected ({selectedOrders.length})
             </button>
+          )}
+          {!isCreating && (
+            <Link
+              href="/dashboard/orders/daily-invoice"
+              className="cursor-pointer flex items-center gap-2 px-4 py-2 text-sm font-bold bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm no-underline"
+            >
+              <FileText className="w-4 h-4 text-[#00694C]" /> Daily Invoice
+            </Link>
           )}
           {!isCreating && (
             <button
@@ -333,6 +411,92 @@ export default function OrdersPage() {
         />
       ) : (
         <>
+          {/* ── Active / Trash Tabs ──────────────────────────────────── */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+              <button
+                type="button"
+                onClick={() => setActiveTab("active")}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === "active"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Active Orders
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("trash")}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  activeTab === "trash"
+                    ? "bg-white text-red-600 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Trash2 size={13} />
+                Trash
+                {trashCount > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                    activeTab === "trash" ? "bg-red-100 text-red-700" : "bg-slate-200 text-slate-700"
+                  }`}>
+                    {trashCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {activeTab === "trash" && trashOrders.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setEmptyTrashOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Trash2 size={13} /> Empty Trash ({trashOrders.length})
+              </button>
+            )}
+          </div>
+
+          {activeTab === "trash" ? (
+            <DataTable
+              columns={trashColumns}
+              data={trashOrders}
+              pageSize={PAGE_SIZE}
+              loading={trashLoading}
+              searchable
+              searchKeys={["order_number", "customer_name", "customer_email"]}
+              onRowClick={(row) => openOrderDrawer(row)}
+              actions={(row) => (
+                <div className="flex items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); openOrderDrawer(row); }}
+                    className="db-icon-btn"
+                    title="View"
+                  >
+                    <Eye size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleRestoreOrder(row); }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#00694C] border border-emerald-200 text-[11px] font-semibold cursor-pointer transition-colors"
+                    title="Restore Order"
+                  >
+                    <RotateCcw size={12} /> Restore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setPermDeleteItem(row); }}
+                    className="db-icon-btn danger"
+                    title="Delete Permanently"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              )}
+            />
+          ) : (
+          <>
           {/* ── Compact Inline Filter Bar ───────────────────────────── */}
           <div className="mb-4 pb-3 border-b border-slate-100 flex items-center gap-1.5 flex-wrap">
             {/* All pill */}
@@ -426,11 +590,24 @@ export default function OrdersPage() {
               <div className="flex items-center justify-end gap-1">
                 <button onClick={(e) => { e.stopPropagation(); openOrderDrawer(row); }} className="db-icon-btn" title="View"><Eye size={14} /></button>
                 <button onClick={(e) => { e.stopPropagation(); setEditItem(row); }} className="db-icon-btn" title="Update Status"><Pencil size={14} /></button>
-                <Link onClick={(e) => e.stopPropagation()} href={`/dashboard/orders/${row.order_number}/invoice`} className="db-icon-btn" title="Invoice"><FileText size={14} /></Link>
-                <button onClick={(e) => { e.stopPropagation(); setDeleteItem(row); }} className="db-icon-btn danger" title="Delete"><Trash2 size={14} /></button>
+                <Link onClick={(e) => e.stopPropagation()} href={`/dashboard/orders/${row.order_number}/invoice`} className="db-icon-btn" title="View Invoice"><FileText size={14} /></Link>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPrintItem(row);
+                  }}
+                  className="db-icon-btn"
+                  title="Print Preview"
+                >
+                  <Printer size={14} />
+                </button>
+                <button onClick={(e) => { e.stopPropagation(); setDeleteItem(row); }} className="db-icon-btn danger" title="Move to Trash"><Trash2 size={14} /></button>
               </div>
             )}
           />
+          </>
+          )}
 
           {/* Update Status */}
           <Modal open={!!editItem} onClose={() => setEditItem(null)} title="Update Order">
@@ -449,17 +626,42 @@ export default function OrdersPage() {
             }
             headerActions={
               viewItem ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    setEditItem(viewItem);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00694C] hover:bg-[#085041] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Pencil size={13} />
-                  <span className="hidden sm:inline">Update Status</span>
-                </button>
+                viewItem.is_deleted ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await handleRestoreOrder(viewItem);
+                      setDrawerOpen(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00694C] hover:bg-[#085041] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Restore Order</span>
+                  </button>
+                ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFulfillmentItem(viewItem)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                    title="Admin can edit order items anytime (logged in Audit)"
+                  >
+                    <Pencil size={13} className="text-[#00694C]" />
+                    <span className="hidden sm:inline">Edit Details</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      setEditItem(viewItem);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00694C] hover:bg-[#085041] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Pencil size={13} />
+                    <span className="hidden sm:inline">Update Status</span>
+                  </button>
+                </div>
+                )
               ) : null
             }
             footer={
@@ -656,12 +858,24 @@ export default function OrdersPage() {
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-[15px] font-bold text-slate-800 truncate mb-1">{item.product_name || `Product #${item.product}`}</p>
-                            <p className="inline-block px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-semibold">
-                              {[item.color_name, item.size_name].filter(Boolean).join(" / ") || "Standard"}
-                            </p>
+                            <div className="flex flex-wrap gap-1.5 items-center">
+                              <p className="inline-block px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-semibold">
+                                {[item.color_name, item.size_name].filter(Boolean).join(" / ") || "Standard"}
+                              </p>
+                              {(item.box_count !== null && item.box_count !== undefined) && (
+                                <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded text-[11px] font-semibold">
+                                  {parseFloat(item.box_count)} boxes
+                                </span>
+                              )}
+                              {(item.total_weight !== null && item.total_weight !== undefined) && (
+                                <span className="px-2 py-0.5 bg-emerald-50 text-[#00694C] border border-emerald-200 rounded text-[11px] font-semibold">
+                                  {parseFloat(item.total_weight)} kg
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <div className="text-right">
-                            <p className="text-[15px] font-black text-slate-900">€{(item.quantity * Number(item.unit_price)).toLocaleString()}</p>
+                            <p className="text-[15px] font-black text-slate-900">€{Number(item.line_total ?? item.quantity * Number(item.unit_price)).toLocaleString()}</p>
                             <p className="text-[11px] font-bold text-slate-400 uppercase mt-1">{item.quantity} × €{Number(item.unit_price).toLocaleString()}</p>
                           </div>
                         </div>
@@ -709,18 +923,36 @@ export default function OrdersPage() {
             open={!!deleteItem}
             onClose={() => setDeleteItem(null)}
             onConfirm={handleDelete}
-            title="Delete Order"
-            message={`Are you sure you want to delete order ${deleteItem?.order_number}?`}
-            confirmLabel="Delete"
+            title="Move Order to Trash"
+            message={`Move order ${deleteItem?.order_number} to trash? You can restore it anytime from the Trash tab.`}
+            confirmLabel="Move to Trash"
           />
 
           <ConfirmDialog
             open={showBulkDeleteConfirm}
             onClose={() => setShowBulkDeleteConfirm(false)}
             onConfirm={handleBulkDelete}
-            title="Delete Selected Orders"
-            message={`Are you sure you want to permanently delete ${selectedOrders.length} selected orders? This action cannot be undone.`}
-            confirmLabel={`Delete ${selectedOrders.length} Orders`}
+            title="Move Selected Orders to Trash"
+            message={`Move ${selectedOrders.length} selected orders to trash? You can restore them anytime from the Trash tab.`}
+            confirmLabel={`Move ${selectedOrders.length} to Trash`}
+          />
+
+          <ConfirmDialog
+            open={!!permDeleteItem}
+            onClose={() => setPermDeleteItem(null)}
+            onConfirm={handlePermanentDeleteOrder}
+            title="Delete Order Permanently"
+            message={`Permanently delete order ${permDeleteItem?.order_number}? This cannot be undone.`}
+            confirmLabel="Delete Permanently"
+          />
+
+          <ConfirmDialog
+            open={emptyTrashOpen}
+            onClose={() => setEmptyTrashOpen(false)}
+            onConfirm={handleEmptyOrderTrash}
+            title="Empty Order Trash"
+            message={`Permanently delete all ${trashOrders.length} order(s) in Trash? This cannot be undone.`}
+            confirmLabel="Empty Trash"
           />
 
           {/* Derive initial props for the report based on active page filters */}
@@ -734,13 +966,40 @@ export default function OrdersPage() {
             if (activeFilters.includes("THIS_MONTH")) initialTab = "monthly";
 
             return (
-              <OrdersReportModal
-                open={showReport}
-                onClose={() => setShowReport(false)}
-                orders={rawList}
-                initialCustomerType={initialCustomerType}
-                initialTab={initialTab}
-              />
+              <>
+                <OrdersReportModal
+                  open={showReport}
+                  onClose={() => setShowReport(false)}
+                  orders={rawList}
+                  initialCustomerType={initialCustomerType}
+                  initialTab={initialTab}
+                />
+                <WholesaleFulfillmentModal
+                  key={fulfillmentItem?.order_number || "ws-fulfill"}
+                  open={Boolean(fulfillmentItem)}
+                  order={fulfillmentItem}
+                  onClose={() => setFulfillmentItem(null)}
+                  onSaved={(updated) => {
+                    setViewItem(updated);
+                    toast.success(`Order #${updated.order_number} updated & audited`);
+                    mutate();
+                  }}
+                />
+                <OrderPrintModal
+                  key={printItem?.order_number || "order-print"}
+                  order={printItem}
+                  onClose={() => setPrintItem(null)}
+                  onStatusChanged={(updated, changed) => {
+                    if (changed) {
+                      toast.success(`Order ${updated.order_number} switched to Processing`);
+                    }
+                    if (viewItem?.order_number === updated.order_number) {
+                      setViewItem(updated);
+                    }
+                    mutate();
+                  }}
+                />
+              </>
             );
           })()}
         </>

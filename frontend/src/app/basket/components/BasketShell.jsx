@@ -224,6 +224,8 @@ function PromoCodeBar({ items, subtotal }) {
 
 function RecommendedCarousel({ products, cartItems }) {
   const { addItem } = useCart()
+  const { data: session } = useSafeSession()
+  const isWholesaleAccount = Boolean(session?.user?.accessToken || session?.user?.isApproved)
   const [page, setPage] = useState(0)
   const [recentlyAddedId, setRecentlyAddedId] = useState(null)
   const addedTimerRef = useRef(null)
@@ -233,6 +235,8 @@ function RecommendedCarousel({ products, cartItems }) {
       if (addedTimerRef.current) clearTimeout(addedTimerRef.current)
     }
   }, [])
+
+  if (isWholesaleAccount) return null
 
   const cartIds = new Set(cartItems.map((i) => String(i.id)))
   const pool = products.filter((p) => !cartIds.has(String(p.id)))

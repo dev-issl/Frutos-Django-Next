@@ -13,8 +13,16 @@ class StaffProfile(models.Model):
     
     # Permissions
     can_create_orders = models.BooleanField(default=False)
+    can_change_order_status = models.BooleanField(
+        default=False,
+        help_text="Allow staff to change order status (Pending, Processing, Shipped, Delivered, Cancelled)",
+    )
     can_update_orders = models.BooleanField(default=False)
     can_delete_orders = models.BooleanField(default=False)
+    can_edit_wholesale_order_details = models.BooleanField(
+        default=False,
+        help_text="Allow staff to adjust unit, quantity, box count, weight, total weight, sale price & total price after wholesale orders",
+    )
     
     can_create_products = models.BooleanField(default=False)
     can_update_products = models.BooleanField(default=False)

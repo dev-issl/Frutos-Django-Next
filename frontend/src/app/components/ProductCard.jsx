@@ -3,11 +3,13 @@
 import { useState, useMemo } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Check, Heart, ShoppingCart } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Check, Heart, ShoppingCart, ArrowRight } from 'lucide-react'
 import { slugify } from '@/app/lib/slugify'
 import { useWishlist } from '@/app/context/WishlistContext'
 import { useAuth } from '@/app/context/AuthContext'
 import { useCart } from '@/app/context/CartContext'
+import { useSafeSession } from '@/lib/useSafeSession'
 
 const STUDIO_FALLBACK_IMAGES = [
   '/homepage/prod_apple.jpg',
@@ -110,6 +112,9 @@ export default function ProductCard({
   const [isNavigating, setIsNavigating] = useState(false)
   const [imgError, setImgError] = useState(false)
   const [added, setAdded] = useState(false)
+  const router = useRouter()
+  const { data: session } = useSafeSession()
+  const isWholesaleAccount = Boolean(session?.user?.accessToken || session?.user?.isApproved)
   const { items, addItem } = useCart()
 
   const isShowcase = variant === 'showcase'
@@ -160,6 +165,10 @@ export default function ProductCard({
   function handleAddToCart(e) {
     e.preventDefault()
     e.stopPropagation()
+    if (isWholesaleAccount) {
+      router.push('/wholesale/profile?tab=order_line')
+      return
+    }
     if (!effectiveInStock) {
       onNotify?.()
       return
@@ -274,7 +283,12 @@ export default function ProductCard({
                     : 'bg-[#085041] hover:bg-[#053A2E] hover:shadow-[0_4px_12px_-2px_rgba(8,80,65,0.22)]'
                 }`}
               >
-                {added ? (
+                {isWholesaleAccount ? (
+                  <>
+                    <span>Order Line</span>
+                    <ArrowRight className="w-3 h-3 shrink-0" strokeWidth={2.3} />
+                  </>
+                ) : added ? (
                   <>
                     <Check className="w-3 h-3 shrink-0" strokeWidth={2.5} />
                     <span>Added</span>
@@ -397,7 +411,12 @@ export default function ProductCard({
                   : 'bg-[#085041] hover:bg-[#053A2E] hover:shadow-[0_4px_12px_-2px_rgba(8,80,65,0.22)]'
               }`}
             >
-              {added ? (
+              {isWholesaleAccount ? (
+                <>
+                  <span>Order Line</span>
+                  <ArrowRight className="w-3 h-3 shrink-0" strokeWidth={2.3} />
+                </>
+              ) : added ? (
                 <>
                   <Check className="w-3 h-3 shrink-0" strokeWidth={2.5} />
                   <span>Added</span>

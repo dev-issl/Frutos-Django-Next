@@ -47,6 +47,10 @@ function normalizeCartItem(item) {
     unit_price: item.price,
     color: item.color,
     size: sizeId,
+    ...(item.display_unit_id ? { display_unit: Number(item.display_unit_id) } : {}),
+    ...(item.selected_unit_name ? { unit_name: item.selected_unit_name } : {}),
+    ...(item.selected_unit_factor !== undefined && item.selected_unit_factor !== null ? { unit_factor: item.selected_unit_factor } : {}),
+    ...(item.base_unit_name ? { base_unit_name: item.base_unit_name } : {}),
   }
 }
 

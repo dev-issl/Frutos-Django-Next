@@ -1,6 +1,8 @@
 'use client'
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { useCart } from '@/app/context/CartContext'
+import { useSafeSession } from '@/lib/useSafeSession'
 
 export default function AddToCartButton({
   product,
@@ -11,6 +13,9 @@ export default function AddToCartButton({
   // Pass qty from product detail page; card always passes 1
   qty             = 1,
 }) {
+  const router = useRouter()
+  const { data: session } = useSafeSession()
+  const isWholesaleAccount = Boolean(session?.user?.accessToken || session?.user?.isApproved)
   const { items, addItem, setSidebarOpen } = useCart()
   const [added, setAdded] = useState(false)
   const [showStockError, setShowStockError] = useState(false)
@@ -38,6 +43,10 @@ export default function AddToCartButton({
   function handleClick(e) {
     e.preventDefault()
     e.stopPropagation()
+    if (isWholesaleAccount) {
+      router.push('/wholesale/profile?tab=order_line')
+      return
+    }
     if (!effectiveInStock) return
 
     const existingItem = items.find(i => i.id === product.id && (i.item_type || 'product') === (product.item_type || 'product'))
@@ -118,7 +127,11 @@ export default function AddToCartButton({
           boxShadow: added ? 'none' : '0 2px 8px rgba(0,105,76,0.25)',
         }}
       >
-        {added ? (
+        {isWholesaleAccount ? (
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12px] font-bold px-1">Order Line →</span>
+          </div>
+        ) : added ? (
            <div className="flex items-center gap-1.5">
              <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24">
                <path d="M5 13l4 4L19 7" />

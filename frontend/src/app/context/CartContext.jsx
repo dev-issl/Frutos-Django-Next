@@ -132,12 +132,15 @@ function cartReducer(state, action) {
   switch (action.type) {
     case 'ADD_ITEM': {
       const itemType = action.product.item_type || 'product'
-      const existing = state.items.find(i => i.id === action.product.id && (i.item_type || 'product') === itemType)
+      const unitKey = action.product.selected_unit_key || ''
+      const existing = state.items.find(
+        i => i.id === action.product.id && (i.item_type || 'product') === itemType && (i.selected_unit_key || '') === unitKey
+      )
       if (existing) {
         return {
           ...state,
           items: state.items.map(i =>
-            (i.id === action.product.id && (i.item_type || 'product') === itemType)
+            (i.id === action.product.id && (i.item_type || 'product') === itemType && (i.selected_unit_key || '') === unitKey)
               ? {
                   ...i,
                   qty: i.qty + action.qty,
@@ -153,25 +156,47 @@ function cartReducer(state, action) {
           ...state.items,
           {
             ...action.product,
-            item_type:     itemType,
-            price:         action.effectivePrice || action.product.price,
-            originalPrice: action.product.price,
-            qty:           action.qty,
+            item_type:         itemType,
+            selected_unit_key: unitKey,
+            price:             action.effectivePrice || action.product.price,
+            originalPrice:     action.product.price,
+            qty:               action.qty,
           },
         ],
       }
     }
-    case 'REMOVE_ITEM':
-      return { ...state, items: state.items.filter(i => !(i.id === action.id && (i.item_type || 'product') === action.item_type)) }
+    case 'REMOVE_ITEM': {
+      const targetUnitKey = action.selected_unit_key ?? null
+      return {
+        ...state,
+        items: state.items.filter(i => {
+          const sameBase = i.id === action.id && (i.item_type || 'product') === action.item_type
+          if (!sameBase) return true
+          if (targetUnitKey === null) return false
+          return (i.selected_unit_key || '') !== targetUnitKey
+        }),
+      }
+    }
     case 'UPDATE_QTY': {
+      const targetUnitKey = action.selected_unit_key ?? null
       if (action.qty < 1) {
-        return { ...state, items: state.items.filter(i => !(i.id === action.id && (i.item_type || 'product') === action.item_type)) }
+        return {
+          ...state,
+          items: state.items.filter(i => {
+            const sameBase = i.id === action.id && (i.item_type || 'product') === action.item_type
+            if (!sameBase) return true
+            if (targetUnitKey === null) return false
+            return (i.selected_unit_key || '') !== targetUnitKey
+          }),
+        }
       }
       return {
         ...state,
-        items: state.items.map(i =>
-          (i.id === action.id && (i.item_type || 'product') === action.item_type) ? { ...i, qty: action.qty } : i
-        ),
+        items: state.items.map(i => {
+          const sameBase = i.id === action.id && (i.item_type || 'product') === action.item_type
+          const sameUnit = targetUnitKey === null || (i.selected_unit_key || '') === targetUnitKey
+          return (sameBase && sameUnit) ? { ...i, qty: action.qty } : i
+        }),
       }
     }
     case 'SET_PROMO':
@@ -305,8 +330,8 @@ export function CartProvider({ children }) {
     dispatch({ type: 'ADD_ITEM', product, effectivePrice, qty })
   }
 
-  function removeItem(id, item_type = 'product') { dispatch({ type: 'REMOVE_ITEM', id, item_type }) }
-  function updateQty(id, qty, item_type = 'product') { dispatch({ type: 'UPDATE_QTY', id, qty, item_type }) }
+  function removeItem(id, item_type = 'product', selected_unit_key = null) { dispatch({ type: 'REMOVE_ITEM', id, item_type, selected_unit_key }) }
+  function updateQty(id, qty, item_type = 'product', selected_unit_key = null) { dispatch({ type: 'UPDATE_QTY', id, qty, item_type, selected_unit_key }) }
 
   // ── clearCart — promo ও reset হয় ──────────────────────────────────────────
   function clearCart() {

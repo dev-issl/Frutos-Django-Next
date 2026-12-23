@@ -164,7 +164,7 @@ class UserOrderHistoryView(generics.ListAPIView):
 
         orders = (
             Order.objects
-            .filter(user=request.user)
+            .filter(user=request.user, is_deleted=False)
             .prefetch_related('items__product')
             .order_by('-ordered_at')
         )
@@ -1298,11 +1298,12 @@ class AdminDashboardStatsView(APIView):
         # Orders
         try:
             from orders.models import Order
-            total_orders   = Order.objects.count()
-            pending_orders = Order.objects.filter(status='PENDING').count()
-            total_revenue  = Order.objects.filter(status='DELIVERED').aggregate(
+            active_orders = Order.objects.filter(is_deleted=False)
+            total_orders   = active_orders.count()
+            pending_orders = active_orders.filter(status='PENDING').count()
+            total_revenue  = active_orders.filter(status='DELIVERED').aggregate(
                 t=db_models.Sum('total_amount'))['t'] or 0
-            total_pending_amount = Order.objects.filter(status='PENDING').aggregate(
+            total_pending_amount = active_orders.filter(status='PENDING').aggregate(
                 t=db_models.Sum('total_amount'))['t'] or 0
         except Exception:
             total_orders = pending_orders = total_revenue = total_pending_amount = 0
@@ -1310,7 +1311,7 @@ class AdminDashboardStatsView(APIView):
         # Products
         try:
             from products.models import Product
-            total_products = Product.objects.count()
+            total_products = Product.objects.filter(is_deleted=False).count()
         except Exception:
             total_products = 0
 

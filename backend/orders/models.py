@@ -721,6 +721,14 @@ class Order(models.Model):
     
     # Customer visibility
     is_hidden_from_customer = models.BooleanField(default=False, help_text="If True, order is hidden from the customer's history.")
+
+    # Soft delete / Trash
+    is_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='deleted_orders', help_text="User who moved this order to trash"
+    )
     
     # Track which staff created this order (for staff order history)
     created_by_staff = models.ForeignKey(
@@ -827,6 +835,15 @@ class OrderItem(models.Model):
     size = models.ForeignKey('products.Size', on_delete=models.SET_NULL, null=True, blank=True)
     quantity = models.PositiveIntegerField(default=1)
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    unit_name = models.CharField(max_length=120, blank=True, default='')
+    unit_factor = models.DecimalField(max_digits=10, decimal_places=4, default=1)
+    base_unit_name = models.CharField(max_length=120, blank=True, default='')
+    # Post-order wholesale fulfillment fields (edited by Admin or authorized Staff)
+    box_count = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    weight = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, help_text="Weight per unit/box (kg)")
+    total_weight = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True, help_text="Total line weight (kg)")
+    line_total_override = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, help_text="Optional custom total price override")
+    fulfillment_notes = models.CharField(max_length=255, blank=True, default='')
     
     class Meta:
         indexes = [
@@ -851,6 +868,44 @@ class OrderUpdate(models.Model):
 
     def __str__(self):
         return f"Update for {self.order.order_number} at {self.timestamp}"
+
+
+class OrderAuditLog(models.Model):
+    """Immutable audit trail for order fulfillment edits, pricing/weight changes, and status changes."""
+    class ActionType(models.TextChoices):
+        WHOLESALE_FULFILLMENT_EDIT = 'WHOLESALE_FULFILLMENT_EDIT', 'Wholesale Order Details Edited'
+        ITEM_ADDED = 'ITEM_ADDED', 'Item Added'
+        ITEM_REMOVED = 'ITEM_REMOVED', 'Item Removed'
+        ORDER_STATUS_CHANGE = 'ORDER_STATUS_CHANGE', 'Order Status Changed'
+        CUSTOMER_ITEM_EDIT = 'CUSTOMER_ITEM_EDIT', 'Customer Edited Order'
+        ORDER_DELETED = 'ORDER_DELETED', 'Order Moved to Trash'
+        ORDER_RESTORED = 'ORDER_RESTORED', 'Order Restored from Trash'
+        ORDER_PERMANENT_DELETE = 'ORDER_PERMANENT_DELETE', 'Order Permanently Deleted'
+
+    order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='audit_logs')
+    order_number = models.CharField(max_length=50, db_index=True)
+    order_item_id = models.IntegerField(null=True, blank=True)
+    product_name = models.CharField(max_length=255, blank=True, default='')
+    action = models.CharField(max_length=50, choices=ActionType.choices, db_index=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='order_audit_logs')
+    actor_name = models.CharField(max_length=255, blank=True, default='')
+    actor_email = models.CharField(max_length=255, blank=True, default='')
+    actor_role = models.CharField(max_length=50, blank=True, default='')
+    changes = models.JSONField(default=list, blank=True, help_text="List of {field, label, old, new}")
+    summary = models.TextField(blank=True, default='')
+    reason = models.TextField(blank=True, default='')
+    ip_address = models.CharField(max_length=64, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['order_number', '-created_at'], name='audit_order_num_idx'),
+            models.Index(fields=['action', '-created_at'], name='audit_action_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.order_number} | {self.action} | {self.actor_name or 'System'}"
 
 class OrderPayment(models.Model):
     class PaymentMethod(models.TextChoices):

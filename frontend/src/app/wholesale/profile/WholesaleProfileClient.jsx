@@ -152,6 +152,12 @@ export default function WholesaleProfileClient({
     }
   }
 
+  const handleUpdateOrder = updatedOrder => {
+    if (!updatedOrder) return
+    const key = updatedOrder.order_number || updatedOrder.orderNumber
+    setOrders(prev => prev.map(o => ((o.order_number || o.orderNumber) === key ? updatedOrder : o)))
+  }
+
   const handleLogout = async () => {
     localStorage.removeItem('cart_items')
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('cart_clear'))
@@ -206,7 +212,7 @@ export default function WholesaleProfileClient({
 
       {/* ── CENTER MAIN CONTENT: SCROLLABLE WITH NO SCROLLBAR VISIBLE ── */}
       <main className="flex-1 h-full md:h-screen overflow-y-auto no-scrollbar relative z-10">
-        <div className="p-4 sm:p-6 lg:p-8 max-w-[1240px] mx-auto w-full">
+        <div className={`p-4 sm:p-6 ${activeTab === 'order_line' ? 'lg:p-6 max-w-[1600px]' : 'lg:p-8 max-w-[1240px]'} mx-auto w-full`}>
           {activeTab === 'overview' && (
             <OverviewTab profile={profile} orders={orders} setActiveTab={setActiveTab} />
           )}
@@ -227,6 +233,8 @@ export default function WholesaleProfileClient({
             <OrdersTab
               orders={orders}
               onDeleteOrder={handleDeleteOrder}
+              onUpdateOrder={handleUpdateOrder}
+              isInternalWholesale={isInternalWholesale}
               setProfileActiveTab={setActiveTab}
               accessToken={accessToken}
               profile={profile}

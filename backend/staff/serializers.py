@@ -23,7 +23,8 @@ class StaffProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = StaffProfile
         fields = ['id', 'user', 'staff_id', 'role', 'phone', 'hire_date', 'created_at',
-                  'can_create_orders', 'can_update_orders', 'can_delete_orders', 'can_create_products', 'can_update_products', 'can_delete_products', 'secret_key', 'photo', 'store_slug', 'store_name', 'active_store_name', 'is_working', 'restricted_stores']
+                  'can_create_orders', 'can_change_order_status', 'can_update_orders', 'can_delete_orders', 'can_edit_wholesale_order_details',
+                  'can_create_products', 'can_update_products', 'can_delete_products', 'secret_key', 'photo', 'store_slug', 'store_name', 'active_store_name', 'is_working', 'restricted_stores']
 
     def get_photo(self, obj):
         request = self.context.get('request')

@@ -7,8 +7,8 @@
 import { useState, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
-  Plus, Eye, Pencil, Trash2, ExternalLink,
-  Image as ImageIcon, SlidersHorizontal, FileText, ArrowRight,
+  Plus, Eye, Pencil, Trash2, ExternalLink, RotateCcw,
+  Image as ImageIcon, SlidersHorizontal, FileText, ArrowRight, BarChart3,
 } from "lucide-react";
 import Container from "@/app/dashboard/_components/Container";
 import DataTable from "@/app/dashboard/_components/DataTable";
@@ -40,11 +40,32 @@ import {
 // ── Main Page ──────────────────────────────────────────────────
 export default function ProductsPage() {
   const toast = useToastContext();
-  const { data, loading, totalCount, params, setParams, setSearch, setPage, remove } = useModel(productsService, {
+  const { data, loading, totalCount, params, setParams, setSearch, setPage, mutate } = useModel(productsService, {
     defaultParams: { page: 1, page_size: PAGE_SIZE },
     onSuccess: (msg) => toast.success(msg),
     onError: (err) => toast.error(err?.message || "Operation failed"),
   });
+
+  const [activeTab, setActiveTab] = useState("active"); // "active" | "trash"
+  const [trashPage, setTrashPage] = useState(1);
+  const [trashSearch, setTrashSearch] = useState("");
+  const [permDeleteItem, setPermDeleteItem] = useState(null);
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
+
+  const { data: trashCountRes, mutate: mutateTrashCount } = useSWR(
+    "products-trash-count",
+    () => api.get("/api/products/products/trash-count/"),
+    { revalidateOnFocus: false }
+  );
+  const trashCount = trashCountRes?.count ?? 0;
+
+  const { data: trashRaw, isLoading: trashLoading, mutate: mutateTrash } = useSWR(
+    activeTab === "trash" ? ["products-trash", trashPage, trashSearch] : null,
+    ([, p, q]) => api.get("/api/products/products/trash/", { page: p, page_size: PAGE_SIZE, ...(q ? { search: q } : {}) }),
+    { revalidateOnFocus: false }
+  );
+  const trashItems = Array.isArray(trashRaw) ? trashRaw : (trashRaw?.results || []);
+  const trashTotalCount = trashRaw?.count ?? trashItems.length;
 
   const { data: categoriesRaw } = useSWR("ref-categories", () => categoriesService.list({ page_size: 200 }));
   const { data: storesRaw } = useSWR("ref-stores", () => storesService.list());
@@ -88,7 +109,75 @@ export default function ProductsPage() {
     toast.success("Draft discarded");
   };
 
-  const handleDelete = async () => { await remove(deleteItem.slug || deleteItem.id); setDeleteItem(null); };
+  const handleDelete = async () => {
+    try {
+      await api.delete(`/api/products/products/${encodeURIComponent(deleteItem.slug || deleteItem.id)}/`);
+      toast.success(`"${deleteItem.name}" moved to trash`);
+      setDeleteItem(null);
+      await mutate();
+      mutateTrashCount();
+      if (activeTab === "trash") mutateTrash();
+    } catch (err) {
+      toast.error(err?.message || "Failed to move product to trash");
+    }
+  };
+
+  const handleRestore = async (row) => {
+    try {
+      await api.post(`/api/products/products/${encodeURIComponent(row.slug || row.id)}/restore/`, {});
+      toast.success(`"${row.name}" restored`);
+      mutateTrash();
+      mutateTrashCount();
+      mutate();
+    } catch (err) {
+      toast.error(err?.message || "Restore failed");
+    }
+  };
+
+  const handlePermanentDelete = async () => {
+    if (!permDeleteItem) return;
+    try {
+      await api.delete(`/api/products/products/${encodeURIComponent(permDeleteItem.slug || permDeleteItem.id)}/permanent-delete/`);
+      toast.success(`"${permDeleteItem.name}" permanently deleted`);
+      setPermDeleteItem(null);
+      mutateTrash();
+      mutateTrashCount();
+    } catch (err) {
+      toast.error(err?.message || "Permanent delete failed");
+    }
+  };
+
+  const handleEmptyTrash = async () => {
+    try {
+      const res = await api.post("/api/products/products/empty-trash/", {});
+      toast.success(res?.detail || "Product trash emptied");
+      setEmptyTrashOpen(false);
+      setTrashPage(1);
+      mutateTrash();
+      mutateTrashCount();
+    } catch (err) {
+      toast.error(err?.message || "Failed to empty trash");
+    }
+  };
+
+  const trashColumns = [
+    {
+      key: "thumbnail_url", label: "Photo", sortable: false, render: (v) => v ? (
+        <div className="w-10 h-10 min-w-[40px] shrink-0">
+          <img src={v} alt="" className="w-full h-full rounded-md object-cover border border-slate-200 opacity-75" />
+        </div>
+      ) : (
+        <div className="w-10 h-10 min-w-[40px] shrink-0 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center">
+          <ImageIcon className="w-4 h-4 text-slate-400" />
+        </div>
+      )
+    },
+    { key: "name", label: "Name", render: (v) => <span className="font-semibold text-slate-700">{v}</span> },
+    { key: "category", label: "Category", render: (v) => v?.name || "—" },
+    { key: "price", label: "Price", render: (v) => `€${Number(v || 0).toLocaleString()}` },
+    { key: "deleted_at", label: "Deleted At", render: (v) => v ? new Date(v).toLocaleString() : "—" },
+    { key: "deleted_by_name", label: "Deleted By", render: (v) => v || "—" },
+  ];
 
   const columns = [
     {
@@ -148,6 +237,12 @@ export default function ProductsPage() {
       description="Manage your product catalog"
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/dashboard/stock-management"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition-colors no-underline"
+          >
+            <BarChart3 size={14} className="text-[#00694C]" /> Stock Management
+          </Link>
           <button
             style={{ cursor: 'pointer' }}
             onClick={() => setDefaultsOpen(true)}
@@ -215,6 +310,86 @@ export default function ProductsPage() {
         </div>
       )}
 
+      {/* Active / Trash Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 border-b border-slate-200 pb-3">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+          <button
+            type="button"
+            onClick={() => setActiveTab("active")}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "active"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Active Products
+          </button>
+          <button
+            type="button"
+            onClick={() => { setActiveTab("trash"); setTrashPage(1); }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === "trash"
+                ? "bg-white text-red-600 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Trash2 size={13} />
+            Trash
+            {trashCount > 0 && (
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                activeTab === "trash" ? "bg-red-100 text-red-700" : "bg-slate-200 text-slate-700"
+              }`}>
+                {trashCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === "trash" && trashTotalCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setEmptyTrashOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-600 hover:bg-red-100 text-xs font-bold transition-colors cursor-pointer"
+          >
+            <Trash2 size={13} /> Empty Trash ({trashTotalCount})
+          </button>
+        )}
+      </div>
+
+      {activeTab === "trash" ? (
+        <DataTable
+          columns={trashColumns}
+          data={trashItems}
+          serverSide
+          totalItems={trashTotalCount}
+          currentPage={trashPage}
+          pageSize={PAGE_SIZE}
+          onSearch={(q) => { setTrashSearch(q); setTrashPage(1); }}
+          onPageChange={setTrashPage}
+          loading={trashLoading}
+          searchable
+          actions={(row) => (
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); handleRestore(row); }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[#00694C] border border-emerald-200 text-[11px] font-semibold cursor-pointer transition-colors"
+                title="Restore Product"
+              >
+                <RotateCcw size={12} /> Restore
+              </button>
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); setPermDeleteItem(row); }}
+                className="db-icon-btn danger"
+                title="Delete Permanently"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        />
+      ) : (
       <DataTable
         columns={columns} data={data} serverSide
         totalItems={totalCount} currentPage={params.page || 1} pageSize={PAGE_SIZE}
@@ -263,12 +438,13 @@ export default function ProductsPage() {
               <Pencil className="w-3.5 h-3.5" />
             </Link>
             <button style={{ cursor: 'pointer' }} onClick={(e) => { e.stopPropagation(); setDeleteItem(row); }}
-              className="db-icon-btn danger">
+              className="db-icon-btn danger" title="Move to Trash">
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
       />
+      )}
 
       <SideDrawer
         open={drawerOpen}
@@ -321,8 +497,23 @@ export default function ProductsPage() {
 
       <ConfirmDialog
         open={!!deleteItem} onClose={() => setDeleteItem(null)} onConfirm={handleDelete}
-        title="Delete Product"
-        message={`Are you sure you want to delete "${deleteItem?.name}"? This cannot be undone.`}
+        title="Move Product to Trash"
+        message={`Move "${deleteItem?.name}" to trash? You can restore it anytime from the Trash tab.`}
+        confirmLabel="Move to Trash"
+      />
+
+      <ConfirmDialog
+        open={!!permDeleteItem} onClose={() => setPermDeleteItem(null)} onConfirm={handlePermanentDelete}
+        title="Delete Permanently"
+        message={`Permanently delete "${permDeleteItem?.name}"? This cannot be undone and will remove it from the database.`}
+        confirmLabel="Delete Permanently"
+      />
+
+      <ConfirmDialog
+        open={emptyTrashOpen} onClose={() => setEmptyTrashOpen(false)} onConfirm={handleEmptyTrash}
+        title="Empty Product Trash"
+        message={`Permanently delete all ${trashTotalCount} product(s) in Trash? This action cannot be undone.`}
+        confirmLabel="Empty Trash"
       />
 
       <ProductDetailDefaultsModal open={defaultsOpen} onClose={() => setDefaultsOpen(false)} />

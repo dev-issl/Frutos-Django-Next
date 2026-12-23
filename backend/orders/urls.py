@@ -47,7 +47,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
-    OrderViewSet, ShippingMethodViewSet, OrderPaymentViewSet,
+    OrderViewSet, OrderAuditLogViewSet, ShippingMethodViewSet, OrderPaymentViewSet,
     ShippingMethodListAPIView, CouponViewSet, PaymentAccountsAPIView,
     ShippingCategoryViewSet, FreeShippingRuleViewSet, ShippingTierViewSet,
     analyze_cart_shipping, enhanced_checkout_calculation,
@@ -66,6 +66,7 @@ from .checkout_views import (
 router = DefaultRouter()
 
 # ← Order last এ register করো — নইলে সব route capture করে
+router.register(r'audit-logs',          OrderAuditLogViewSet,     basename='order-audit-log')
 router.register(r'order-payments',      OrderPaymentViewSet,      basename='order-payment')
 router.register(r'shipping-methods',    ShippingMethodViewSet,    basename='shipping-method')
 router.register(r'shipping-categories', ShippingCategoryViewSet,  basename='shipping-category')

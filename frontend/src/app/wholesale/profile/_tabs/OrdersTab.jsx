@@ -1,11 +1,14 @@
 import { useState, useMemo, useEffect } from 'react'
+import { toast } from 'react-hot-toast'
 import InvoiceModal from './InvoiceModal'
+import EditOrderModal from '@/app/components/EditOrderModal'
 
-export default function OrdersTab({ orders, onDeleteOrder, setProfileActiveTab, accessToken, profile }) {
+export default function OrdersTab({ orders, onDeleteOrder, onUpdateOrder, isInternalWholesale = true, setProfileActiveTab, accessToken, profile }) {
   const [mainTab, setMainTab] = useState('PREVIOUS ORDER') // 'TRACK YOUR ORDER', 'PREVIOUS ORDER'
   const [activeTab, setActiveTab] = useState('ALL') // 'ALL', 'PENDING', 'PROCESSING', 'DELIVERED', 'CANCELLED'
   const [currentPage, setCurrentPage] = useState(1)
   const [viewOrder, setViewOrder] = useState(null)
+  const [editOrder, setEditOrder] = useState(null)
   
   const [hiddenOrderIds, setHiddenOrderIds] = useState(new Set())
   const [permanentlyDeletedOrderIds, setPermanentlyDeletedOrderIds] = useState(new Set())
@@ -180,6 +183,15 @@ export default function OrdersTab({ orders, onDeleteOrder, setProfileActiveTab, 
                         >
                           <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" className="group-hover:scale-110 transition-transform"><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                         </button>
+                        {activeTab !== 'RECYCLE BIN' && String(order.status || '').toUpperCase() === 'PENDING' && (
+                          <button
+                            onClick={() => setEditOrder(order)}
+                            className="bg-white border border-amber-500 text-amber-600 p-1.5 rounded-lg hover:bg-amber-500 hover:text-white transition-all duration-200 cursor-pointer shadow-sm flex items-center justify-center group"
+                            title="Edit Order (Pending only)"
+                          >
+                            <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" className="group-hover:scale-110 transition-transform"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                          </button>
+                        )}
                         {activeTab === 'RECYCLE BIN' ? (
                           <>
                             <button 
@@ -259,6 +271,15 @@ export default function OrdersTab({ orders, onDeleteOrder, setProfileActiveTab, 
                     <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                     View Order
                   </button>
+                  {activeTab !== 'RECYCLE BIN' && String(order.status || '').toUpperCase() === 'PENDING' && (
+                    <button
+                      onClick={() => setEditOrder(order)}
+                      className="flex-1 bg-white border border-amber-500 text-amber-600 py-2.5 rounded-lg font-bold hover:bg-amber-500 hover:text-white hover:shadow-md transition-all duration-200 cursor-pointer flex justify-center items-center gap-2 text-sm"
+                    >
+                      <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                      Edit
+                    </button>
+                  )}
                   {activeTab === 'RECYCLE BIN' ? (
                     <>
                       <button 
@@ -412,6 +433,21 @@ export default function OrdersTab({ orders, onDeleteOrder, setProfileActiveTab, 
             </div>
           </div>
         </div>
+      )}
+      {editOrder && (
+        <EditOrderModal
+          key={editOrder.id || editOrder.order_number}
+          open={Boolean(editOrder)}
+          order={editOrder}
+          accessToken={accessToken}
+          isWholesale={true}
+          isInternalWholesale={isInternalWholesale}
+          onClose={() => setEditOrder(null)}
+          onSaved={(updated) => {
+            onUpdateOrder?.(updated)
+            toast.success(`Order #${updated.order_number} updated`)
+          }}
+        />
       )}
     </div>
   )

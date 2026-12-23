@@ -1,7 +1,9 @@
 # products/views.py
 import logging
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import viewsets, permissions
+from rest_framework.decorators import action
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.pagination import PageNumberPagination
@@ -79,17 +81,22 @@ class ProductViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         """Admin users see all products, public sees only active."""
         qs = Product.objects.select_related(
-            'shop', 'brand', 'category', 'sub_category', 'sub_category__category', 'shipping_category'
+            'shop', 'brand', 'category', 'sub_category', 'sub_category__category', 'shipping_category', 'deleted_by'
         ).prefetch_related(
             'colors', 'sizes', 'reviews__user', 'specifications',
             'additional_images', 'shipping_category__allowed_shipping_methods',
             'shipping_category__allowed_shipping_methods__shipping_tiers'
         ).annotate(
             total_ordered=Coalesce(
-                Sum('orderitem__quantity', filter=~Q(orderitem__order__status='CANCELLED')),
+                Sum('orderitem__quantity', filter=~Q(orderitem__order__status='CANCELLED') & Q(orderitem__order__is_deleted=False)),
                 Value(0),
             )
         ).order_by('-created_at')
+
+        if self.action in ('trash', 'restore', 'permanent_delete', 'empty_trash'):
+            return qs.filter(is_deleted=True).order_by('-deleted_at')
+
+        qs = qs.filter(is_deleted=False)
         
         store_id = self.request.query_params.get('store')
         if store_id:
@@ -111,8 +118,11 @@ class ProductViewSet(viewsets.ModelViewSet):
         """
         Override to apply different permissions based on the action.
         """
-        if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            # Write operations require authentication (or custom IsShopOwnerOrReadOnly)
+        if self.action in [
+            'create', 'update', 'partial_update', 'destroy',
+            'trash', 'trash_count', 'restore', 'permanent_delete', 'empty_trash',
+        ]:
+            # Write & trash operations require authentication
             permission_classes = [permissions.IsAuthenticated]
         else:
             # Read operations are public
@@ -152,12 +162,15 @@ class ProductViewSet(viewsets.ModelViewSet):
         """
         Override retrieve method to add proper error handling and logging.
         """
+        from django.http import Http404
         try:
             logger.info(f"ProductViewSet.retrieve called with slug: {kwargs.get('slug')}")
             instance = self.get_object()
             serializer = self.get_serializer(instance)
             logger.info(f"Successfully retrieved product: {instance.name}")
             return Response(serializer.data)
+        except Http404:
+            return Response({"detail": "Product not found."}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
             logger.error(f"Error in ProductViewSet.retrieve: {str(e)}", exc_info=True)
             return Response(
@@ -554,11 +567,91 @@ class ProductViewSet(viewsets.ModelViewSet):
             _create_notification(
                 'PRODUCT_DELETED',
                 f'{request.user.name or request.user.email} deleted "{product_name}"',
-                f'Product was removed from shop "{shop_name}".',
+                f'Product was moved to trash from shop "{shop_name}".',
                 actor=request.user,
             )
-        self.perform_destroy(instance)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        # Soft delete -> move to Trash
+        instance.is_deleted = True
+        instance.deleted_at = timezone.now()
+        instance.deleted_by = request.user
+        instance.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+        return Response(
+            {'detail': f'"{product_name}" moved to trash.', 'id': str(instance.id), 'slug': instance.slug},
+            status=status.HTTP_200_OK,
+        )
+
+    def _is_admin_user(self, user):
+        return bool(
+            user
+            and user.is_authenticated
+            and (user.is_superuser or str(getattr(user, 'user_type', '') or '').upper() == 'ADMIN')
+        )
+
+    @action(detail=False, methods=['get'], url_path='trash')
+    def trash(self, request):
+        """List all soft-deleted products in Trash (Admin or Staff)."""
+        user = request.user
+        if not (self._is_admin_user(user) or self._is_staff_user(user)):
+            return Response({'detail': 'Forbidden'}, status=status.HTTP_403_FORBIDDEN)
+        qs = self.get_queryset()
+        search = (request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search)
+                | Q(slug__icontains=search)
+                | Q(category__name__icontains=search)
+            )
+        page = self.paginate_queryset(qs)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self.get_serializer(qs, many=True)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='trash-count')
+    def trash_count(self, request):
+        user = request.user
+        if not (self._is_admin_user(user) or self._is_staff_user(user)):
+            return Response({'count': 0})
+        return Response({'count': Product.objects.filter(is_deleted=True).count()})
+
+    @action(detail=True, methods=['post'], url_path='restore')
+    def restore(self, request, slug=None):
+        """Restore a soft-deleted product from Trash."""
+        user = request.user
+        if self._is_staff_user(user):
+            profile = getattr(user, 'staff_profile', None)
+            if profile is None or not profile.can_delete_products:
+                return Response({'detail': 'You do not have permission to restore products.'}, status=status.HTTP_403_FORBIDDEN)
+        elif not self._is_admin_user(user):
+            return Response({'detail': 'Forbidden'}, status=status.HTTP_403_FORBIDDEN)
+
+        instance = self.get_object()
+        instance.is_deleted = False
+        instance.deleted_at = None
+        instance.deleted_by = None
+        instance.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
+        return Response(self.get_serializer(instance).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['delete'], url_path='permanent-delete')
+    def permanent_delete(self, request, slug=None):
+        """Permanently delete a trashed product (Admin only)."""
+        if not self._is_admin_user(request.user):
+            return Response({'detail': 'Only admins can permanently delete products.'}, status=status.HTTP_403_FORBIDDEN)
+        instance = self.get_object()
+        name = instance.name
+        instance.delete()
+        return Response({'detail': f'"{name}" permanently deleted.'}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='empty-trash')
+    def empty_trash(self, request):
+        """Permanently delete all products currently in Trash (Admin only)."""
+        if not self._is_admin_user(request.user):
+            return Response({'detail': 'Only admins can empty product trash.'}, status=status.HTTP_403_FORBIDDEN)
+        qs = Product.objects.filter(is_deleted=True)
+        count = qs.count()
+        qs.delete()
+        return Response({'detail': f'{count} product(s) permanently deleted.', 'deleted_count': count}, status=status.HTTP_200_OK)
 
 def _update_with_optional_image_clear(viewset, request, *args, **kwargs):
     partial = kwargs.pop('partial', False)

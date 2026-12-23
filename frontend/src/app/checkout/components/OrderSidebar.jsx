@@ -62,7 +62,7 @@ export default function OrderSidebar({
                 const imgUrl = resolveSidebarImage(item)
                 const cleanOrigin = item.origin?.replace(/^from\s+/i, '')
                 return (
-                  <div key={`${item.id}-${item.item_type || 'product'}`} className="flex gap-3 items-center">
+                  <div key={`${item.id}-${item.item_type || 'product'}-${item.selected_unit_key || 'base'}`} className="flex gap-3 items-center">
                     <div className="w-14 h-14 rounded-[12px] overflow-hidden shrink-0 bg-[#F7F6F0] border border-[#EAECE3]">
                       {imgUrl ? (
                         <Image
@@ -95,7 +95,17 @@ export default function OrderSidebar({
                           Fresh from {cleanOrigin}
                         </p>
                       )}
-                      <p className="text-[11.5px] text-[#586A5F]">Qty: {item.qty}</p>
+                      <p className="text-[11.5px] text-[#586A5F]">
+                        Qty: {item.qty}
+                        {item.selected_unit_name ? (
+                          <span className="ml-1 font-semibold text-[#195E38]">
+                            {item.selected_unit_name}
+                            {Number(item.selected_unit_factor || 1) !== 1 && item.base_unit_name
+                              ? ` (${parseFloat((Number(item.selected_unit_factor) * item.qty).toFixed(4))} ${item.base_unit_name})`
+                              : ''}
+                          </span>
+                        ) : null}
+                      </p>
                     </div>
 
                     <span
