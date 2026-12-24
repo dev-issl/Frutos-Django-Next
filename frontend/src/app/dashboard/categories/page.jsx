@@ -41,21 +41,21 @@ function CategoryViewModal({ open, item, isSub, categories, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
       <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg flex flex-col shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50 flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center shrink-0">
               <Eye size={17} className="text-blue-600" />
             </div>
-            <p className="font-bold text-slate-800">{isSub ? "SubCategory Details" : "Category Details"}</p>
+            <p className="font-bold text-slate-800 truncate">{isSub ? "SubCategory Details" : "Category Details"}</p>
           </div>
-          <button style={{cursor: 'pointer'}} onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-200 text-slate-500 transition-colors">
+          <button style={{cursor: 'pointer'}} onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-200 text-slate-500 transition-colors shrink-0">
             <X size={16} />
           </button>
         </div>
 
-        <div className="p-6">
-          <div className="flex items-start gap-6">
-            <div className="w-32 h-32 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center shadow-sm">
+        <div className="p-4 sm:p-6 overflow-y-auto">
+          <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-6">
+            <div className="w-24 h-24 sm:w-32 sm:h-32 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center shadow-sm">
               <img
                 src={item.image_url || CATEGORY_NO_IMAGE_PLACEHOLDER}
                 alt={item.name}
@@ -67,11 +67,11 @@ function CategoryViewModal({ open, item, isSub, categories, onClose }) {
               />
             </div>
             
-            <div className="flex-1 pt-2 min-w-0">
-              <h2 className="text-2xl font-black text-slate-900 mb-1 truncate">{item.name}</h2>
-              <p className="text-sm font-medium text-slate-500 mb-4 bg-slate-100 px-2 py-1 rounded inline-block truncate max-w-full">Slug: {item.slug}</p>
+            <div className="flex-1 pt-0 sm:pt-2 min-w-0 w-full text-center sm:text-left">
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 mb-1 truncate">{item.name}</h2>
+              <p className="text-xs sm:text-sm font-medium text-slate-500 mb-4 bg-slate-100 px-2 py-1 rounded inline-block truncate max-w-full">Slug: {item.slug}</p>
               
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-left">
                 {isSub ? (
                   <div className="bg-white border border-slate-100 rounded-lg p-3 shadow-sm">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5"><LayoutGrid size={12}/> Parent</span>

@@ -243,7 +243,7 @@ export default function StaffAttendanceView({ store, currentActiveShift, onSwitc
 
       {/* Store Header Card */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-        <div className="bg-gradient-to-r from-[#00694C] to-[#00896A] px-8 py-6 flex items-center gap-6">
+        <div className="bg-gradient-to-r from-[#00694C] to-[#00896A] px-4 sm:px-8 py-5 sm:py-6 flex flex-col sm:flex-row items-center text-center sm:text-left gap-4 sm:gap-6">
           <div className="w-16 h-16 rounded-xl bg-white/15 flex items-center justify-center overflow-hidden border border-white/20 shrink-0">
             {storeData?.image ? (
               <img src={storeData.image} alt={store?.name} className="w-full h-full object-cover" />
@@ -302,7 +302,7 @@ export default function StaffAttendanceView({ store, currentActiveShift, onSwitc
 
         {/* Session timer strip */}
         {sessionStartTime && (
-          <div className="flex items-center justify-between px-8 py-3 bg-[#00694C]/5 border-b border-[#00694C]/10">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 py-3 bg-[#00694C]/5 border-b border-[#00694C]/10">
             <div className="flex items-center gap-2 text-[#00694C]">
               <Timer className="w-3.5 h-3.5" />
               <span className="text-xs font-bold uppercase tracking-widest">Session Time</span>
@@ -314,7 +314,7 @@ export default function StaffAttendanceView({ store, currentActiveShift, onSwitc
         )}
 
         {/* Stats row — products & staff only, no revenue */}
-        <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 border-t border-slate-100">
           <div className="p-5 text-center">
             <div className="text-2xl font-bold text-[#00694C] font-mono">
               {productsLoading ? <Loader2 className="w-5 h-5 animate-spin mx-auto text-slate-300" /> : products.length}

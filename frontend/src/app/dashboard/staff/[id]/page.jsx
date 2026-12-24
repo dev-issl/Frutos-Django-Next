@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Trash2, Calendar, ClipboardList, Edit, Ban, MapPin, ChevronLeft, ChevronRight, ChevronDown, Store as StoreIcon, FileText, Download, Clock, CheckCircle, Printer, Eye } from "lucide-react";
+import { Plus, Trash2, Calendar, ClipboardList, Edit, Ban, MapPin, ChevronLeft, ChevronRight, ChevronDown, Store as StoreIcon, FileText, Download, Clock, CheckCircle, Printer, Eye, Table, FileSpreadsheet } from "lucide-react";
 import Container from "@/app/dashboard/_components/Container";
 import DataTable from "@/app/dashboard/_components/DataTable";
 import Modal from "@/app/dashboard/_components/Modal";
@@ -12,6 +12,7 @@ import { useToastContext } from "@/app/dashboard/_components/Toaster";
 import DatePickerModal from "@/app/dashboard/_components/DatePickerModal";
 import useSWR from "swr";
 import api from "@/app/dashboard/_lib/api";
+import { siteSettingsService } from "@/app/dashboard/_lib/services";
 import { useParams, useRouter } from "next/navigation";
 
 export default function StaffDetailsPage() {
@@ -65,6 +66,21 @@ export default function StaffDetailsPage() {
     (url) => api.get(url)
   );
 
+  const { data: settingsRaw } = useSWR(
+    "site-settings-staff-report",
+    () => siteSettingsService.list({ page_size: 100 }),
+    { revalidateOnFocus: false }
+  );
+  const settingsMap = {};
+  (settingsRaw?.results || (Array.isArray(settingsRaw) ? settingsRaw : [])).forEach((s) => {
+    settingsMap[s.key] = s.value;
+  });
+  const companyName = settingsMap.store_name || "El-Arbol";
+  const companyLogo = settingsMap.logo_url || "/el-erbol-logo.png";
+  const companyEmail = settingsMap.contact_email || "";
+  const companyPhone = settingsMap.contact_phone || "";
+  const companyAddress = settingsMap.contact_address || "";
+
   const allShifts = shiftsRaw?.results || (Array.isArray(shiftsRaw) ? shiftsRaw : []);
   const shifts = allShifts.filter(s => s.status !== 'DAY_OFF');
   const allStoresList = storesRaw?.results || (Array.isArray(storesRaw) ? storesRaw : []);
@@ -93,37 +109,110 @@ export default function StaffDetailsPage() {
   const filteredTasks = tasks.filter(t => taskStatusFilter === "ALL" || t.status === taskStatusFilter);
 
   const reportData = useMemo(() => {
-    if (!allShifts) return { shifts: [], totalHours: 0, daysPresent: 0, daysAbsent: 0, daysOff: 0 };
-    const monthShifts = allShifts.filter(s => s.date.startsWith(reportMonth));
+    if (!allShifts) {
+      return { shifts: [], totalHours: "0h 00m", totalMinutes: 0, daysPresent: 0, daysAbsent: 0, daysOff: 0, attendanceRate: 0 };
+    }
+    const monthShifts = allShifts.filter(s => s.date && s.date.startsWith(reportMonth));
     let totalMins = 0;
     let present = 0;
     let absent = 0;
     let off = 0;
 
-    monthShifts.forEach(s => {
-      if (s.status === 'ABSENT') absent++;
-      else if (s.status === 'DAY_OFF') off++;
-      else if (s.status === 'COMPLETED' || s.status === 'IN_PROGRESS') {
+    const enriched = monthShifts.map((s) => {
+      let durationMins = 0;
+      if (s.status === 'ABSENT') {
+        absent++;
+      } else if (s.status === 'DAY_OFF') {
+        off++;
+      } else if (s.status === 'COMPLETED' || s.status === 'IN_PROGRESS') {
         present++;
         if (s.start_time && s.end_time) {
           const start = new Date(`1970-01-01T${s.start_time}`);
           let end = new Date(`1970-01-01T${s.end_time}`);
           if (end < start) end.setDate(end.getDate() + 1);
-          let durationMins = (end - start) / 60000;
+          durationMins = (end - start) / 60000;
           if (s.break_duration_minutes) durationMins -= s.break_duration_minutes;
-          totalMins += Math.max(0, durationMins);
+          durationMins = Math.max(0, durationMins);
+          totalMins += durationMins;
         }
       }
-    });
-    
+      const hasDuration = s.start_time && s.end_time && s.status !== 'ABSENT' && s.status !== 'DAY_OFF';
+      const durationLabel = hasDuration
+        ? `${Math.floor(durationMins / 60)}h ${String(Math.round(durationMins % 60)).padStart(2, '0')}m`
+        : "—";
+      const dayOfWeek = s.date
+        ? new Date(`${s.date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short' })
+        : "—";
+      return { ...s, durationMins, durationLabel, dayOfWeek };
+    }).sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    const workingDenom = present + absent;
+    const attendanceRate = workingDenom > 0 ? Math.round((present / workingDenom) * 100) : 0;
+
     return {
-      shifts: monthShifts.sort((a, b) => new Date(a.date) - new Date(b.date)),
-      totalHours: `${Math.floor(totalMins / 60)}h ${Math.round(totalMins % 60)}m`,
+      shifts: enriched,
+      totalMinutes: Math.round(totalMins),
+      totalHours: `${Math.floor(totalMins / 60)}h ${String(Math.round(totalMins % 60)).padStart(2, '0')}m`,
       daysPresent: present,
       daysAbsent: absent,
-      daysOff: off
+      daysOff: off,
+      attendanceRate,
     };
   }, [allShifts, reportMonth]);
+
+  const buildReportExportRows = () => {
+    const monthLabel = new Date(reportMonth + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const rows = reportData.shifts.map((s, idx) => ({
+      "#": idx + 1,
+      "Date": formatDate(s.date),
+      "Day": s.dayOfWeek,
+      "Status": s.status === 'DAY_OFF' ? 'DAY OFF' : (s.status === 'IN_PROGRESS' ? 'IN PROGRESS' : s.status),
+      "Clock In": s.start_time ? formatTime(s.start_time) : "—",
+      "Clock Out": s.end_time ? formatTime(s.end_time) : "—",
+      "Break (min)": s.break_duration_minutes || 0,
+      "Duration": s.durationLabel,
+      "Store / Branch": s.store_name || "—",
+      "Notes": s.notes || "",
+    }));
+    rows.push({});
+    rows.push({ "Date": "REPORT SUMMARY", "Day": monthLabel });
+    rows.push({ "Date": "Employee", "Day": staffProfile?.user?.name || "—", "Status": "Role", "Clock In": staffProfile?.role || "—" });
+    rows.push({ "Date": "Days Present", "Day": reportData.daysPresent, "Status": "Days Absent", "Clock In": reportData.daysAbsent, "Clock Out": "Days Off", "Break (min)": reportData.daysOff });
+    rows.push({ "Date": "Total Worked Hours", "Day": reportData.totalHours, "Status": "Attendance Rate", "Clock In": `${reportData.attendanceRate}%` });
+    return rows;
+  };
+
+  const handleExportReportExcel = async () => {
+    setExportMenuOpen(false);
+    try {
+      const XLSX = await import('xlsx');
+      const ws = XLSX.utils.json_to_sheet(buildReportExportRows());
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Monthly Report");
+      const safeName = String(staffProfile?.user?.name || "Staff").replace(/\s+/g, "_");
+      XLSX.writeFile(wb, `Attendance_Report_${safeName}_${reportMonth}.xlsx`);
+      toast.success("Excel report downloaded!");
+    } catch (err) {
+      console.error("Excel export failed:", err);
+      toast.error("Failed to export Excel report.");
+    }
+  };
+
+  const handleExportReportCSV = async () => {
+    setExportMenuOpen(false);
+    try {
+      const XLSX = await import('xlsx');
+      const ws = XLSX.utils.json_to_sheet(buildReportExportRows());
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Monthly Report");
+      const safeName = String(staffProfile?.user?.name || "Staff").replace(/\s+/g, "_");
+      XLSX.writeFile(wb, `Attendance_Report_${safeName}_${reportMonth}.csv`);
+      toast.success("CSV report downloaded!");
+    } catch (err) {
+      console.error("CSV export failed:", err);
+      toast.error("Failed to export CSV report.");
+    }
+  };
 
   const handlePrint = () => {
     setExportMenuOpen(false);
@@ -304,14 +393,16 @@ export default function StaffDetailsPage() {
 
   const shiftFields = [
     { key: "date", label: "Date", required: true, type: "date" },
+    { key: "break_duration_minutes", label: "Break Duration (mins)", type: "number", placeholder: "0" },
     { key: "start_time", label: "Start Time", type: "time" },
     { key: "end_time", label: "End Time", type: "time" },
     { key: "break_start", label: "Break Start", type: "time" },
     { key: "break_end", label: "Break End", type: "time" },
-    { key: "break_duration_minutes", label: "Break Duration (mins)", type: "number", placeholder: "30" },
     {
-      key: "status", label: "Status", type: "select", options: [
+      key: "status", label: "Status", type: "select", fullWidth: true, options: [
         { value: "SCHEDULED", label: "Scheduled" },
+        { value: "IN_PROGRESS", label: "In Progress (Active)" },
+        { value: "COMPLETED", label: "Present / Completed" },
         { value: "DAY_OFF", label: "Day Off" },
         { value: "ABSENT", label: "Absent" },
       ]
@@ -443,52 +534,19 @@ export default function StaffDetailsPage() {
   return (
     <>
       <style>{`
-        .pdf-header {
-          display: none;
-        }
-        .pdf-mode .pdf-header {
-          display: block !important;
-        }
         .pdf-mode {
           background: white !important;
-          color: black !important;
-          padding: 30px !important;
-        }
-        .pdf-mode td {
-          padding-top: 8px !important;
-          padding-bottom: 8px !important;
-          padding-left: 16px !important;
-          padding-right: 16px !important;
-          font-size: 11px !important;
-        }
-        .pdf-mode th {
-          padding-top: 10px !important;
-          padding-bottom: 10px !important;
-          padding-left: 16px !important;
-          padding-right: 16px !important;
-          font-size: 10px !important;
-        }
-        .pdf-mode .grid {
-          gap: 10px !important;
-          margin-bottom: 16px !important;
-        }
-        .pdf-mode .mb-5 {
-          margin-bottom: 16px !important;
-        }
-        .pdf-stat-label {
-          white-space: nowrap !important;
-          overflow: visible !important;
-          text-overflow: clip !important;
-          font-size: 8px !important;
-          letter-spacing: 0.05em !important;
-        }
-        .pdf-stat-value {
-          white-space: nowrap !important;
-          overflow: visible !important;
-          font-size: 16px !important;
-          line-height: 1.2 !important;
+          color: #0f172a !important;
+          padding: 28px !important;
+          border: none !important;
+          box-shadow: none !important;
         }
         @media print {
+          html, body {
+            background: white !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
           body * {
             visibility: hidden;
           }
@@ -500,12 +558,18 @@ export default function StaffDetailsPage() {
             left: 0;
             top: 0;
             width: 100%;
+            max-width: none !important;
             padding: 0 !important;
             margin: 0 !important;
             background: white !important;
+            border: none !important;
+            box-shadow: none !important;
           }
           .report-edit-btn {
             display: none !important;
+          }
+          @page {
+            margin: 12mm;
           }
         }
       `}</style>
@@ -598,7 +662,7 @@ export default function StaffDetailsPage() {
                     <div className="relative">
                       <div
                         onClick={() => setStoreFilterOpen(!storeFilterOpen)}
-                        className="flex items-center gap-2 bg-white rounded-lg border border-slate-200 shadow-sm hover:border-[#00694C]/50 transition-colors px-3 py-2 cursor-pointer w-[160px]"
+                        className="flex items-center gap-2 bg-white rounded-lg border border-slate-200 shadow-sm hover:border-[#00694C]/50 transition-colors px-3 py-2 cursor-pointer w-full sm:w-[160px]"
                       >
                         <MapPin size={14} className="text-slate-400 shrink-0" />
                         <span className={`text-xs font-medium truncate flex-1 ${shiftStoreName ? 'text-slate-700' : 'text-slate-400'}`}>
@@ -690,11 +754,11 @@ export default function StaffDetailsPage() {
                 }
                 actions={(row) => (
                   <div className="flex justify-end gap-1.5">
-                    <button onClick={() => { setEditShift(row); setShiftOpen(true); }} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all duration-200 cursor-pointer" title="Edit">
-                      <Edit size={16} strokeWidth={2.5} />
+                    <button onClick={() => { setEditShift(row); setShiftOpen(true); }} className="inline-flex items-center justify-center p-1.5 text-blue-700 bg-blue-50 border border-blue-200/70 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer" title="Edit Shift">
+                      <Edit size={15} strokeWidth={2.2} />
                     </button>
-                    <button onClick={() => setDeleteShift(row)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all duration-200 cursor-pointer" title="Delete">
-                      <Trash2 size={16} strokeWidth={2.5} />
+                    <button onClick={() => setDeleteShift(row)} className="inline-flex items-center justify-center p-1.5 text-rose-700 bg-rose-50 border border-rose-200/70 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer" title="Delete Shift">
+                      <Trash2 size={15} strokeWidth={2.2} />
                     </button>
                   </div>
                 )}
@@ -736,11 +800,11 @@ export default function StaffDetailsPage() {
                 }
                 actions={(row) => (
                   <div className="flex justify-end gap-1.5">
-                    <button onClick={() => { setEditTask(row); setTaskOpen(true); }} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all duration-200 cursor-pointer" title="Edit">
-                      <Edit size={16} strokeWidth={2.5} />
+                    <button onClick={() => { setEditTask(row); setTaskOpen(true); }} className="inline-flex items-center justify-center p-1.5 text-blue-700 bg-blue-50 border border-blue-200/70 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer" title="Edit Task">
+                      <Edit size={15} strokeWidth={2.2} />
                     </button>
-                    <button onClick={() => setDeleteTask(row)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all duration-200 cursor-pointer" title="Delete">
-                      <Trash2 size={16} strokeWidth={2.5} />
+                    <button onClick={() => setDeleteTask(row)} className="inline-flex items-center justify-center p-1.5 text-rose-700 bg-rose-50 border border-rose-200/70 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer" title="Delete Task">
+                      <Trash2 size={15} strokeWidth={2.2} />
                     </button>
                   </div>
                 )}
@@ -785,11 +849,11 @@ export default function StaffDetailsPage() {
                 searchable={false}
                 actions={(row) => (
                   <div className="flex justify-end gap-1.5">
-                    <button onClick={() => { setEditOffDay(row); setOffDayOpen(true); }} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all duration-200 cursor-pointer" title="Edit">
-                      <Edit size={16} strokeWidth={2.5} />
+                    <button onClick={() => { setEditOffDay(row); setOffDayOpen(true); }} className="inline-flex items-center justify-center p-1.5 text-blue-700 bg-blue-50 border border-blue-200/70 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer" title="Edit Record">
+                      <Edit size={15} strokeWidth={2.2} />
                     </button>
-                    <button onClick={() => setDeleteOffDay(row)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all duration-200 cursor-pointer" title="Delete">
-                      <Trash2 size={16} strokeWidth={2.5} />
+                    <button onClick={() => setDeleteOffDay(row)} className="inline-flex items-center justify-center p-1.5 text-rose-700 bg-rose-50 border border-rose-200/70 hover:bg-rose-100 rounded-lg transition-colors cursor-pointer" title="Delete Record">
+                      <Trash2 size={15} strokeWidth={2.2} />
                     </button>
                   </div>
                 )}
@@ -895,11 +959,19 @@ export default function StaffDetailsPage() {
                             Print Report
                           </button>
                           <button onClick={handleDownloadActualPDF} className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-[#00694C] transition-colors cursor-pointer w-full text-left">
-                            <Download size={16} className="text-slate-400" />
+                            <Download size={16} className="text-red-500" />
                             Download as PDF
                           </button>
-                          <button onClick={handleFullscreen} className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-[#00694C] transition-colors cursor-pointer w-full text-left">
-                            <Eye size={16} className="text-slate-400" />
+                          <button onClick={handleExportReportExcel} className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-[#00694C] transition-colors cursor-pointer w-full text-left">
+                            <Table size={16} className="text-emerald-600" />
+                            Export Excel (.xlsx)
+                          </button>
+                          <button onClick={handleExportReportCSV} className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-[#00694C] transition-colors cursor-pointer w-full text-left">
+                            <FileSpreadsheet size={16} className="text-amber-600" />
+                            Export CSV (.csv)
+                          </button>
+                          <button onClick={handleFullscreen} className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-[#00694C] transition-colors cursor-pointer w-full text-left border-t border-slate-100 mt-1 pt-2.5">
+                            <Eye size={16} className="text-slate-500" />
                             View Fullscreen
                           </button>
                         </motion.div>
@@ -910,152 +982,265 @@ export default function StaffDetailsPage() {
               </div>
             </div>
             
-            <div id="monthly-report-container" className="p-6 sm:p-8 bg-white md:bg-slate-50/30">
-              
-              {/* PDF Only Company Header */}
-              <div className="pdf-header border-b border-slate-200 pb-4 mb-6">
-                <div className="flex justify-between items-center">
-                  <div>
-                    <h1 className="text-2xl font-black text-[#00694C] tracking-tight">EL ARBOL</h1>
-                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Premium Fruits & Organic Produce</p>
-                  </div>
-                  <div className="text-right text-[10px] text-slate-500 font-medium leading-relaxed">
-                    <p>Road 12/A, Dhanmondi, Dhaka</p>
-                    <p>info@elarbol.com | +880 123456789</p>
-                    <p className="text-[#00694C] font-bold mt-1">Report Generated: {new Date().toLocaleDateString()}</p>
-                  </div>
-                </div>
-              </div>
-              
-              {/* Report Header Card */}
-              <div className="mb-5 bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex items-center gap-4">
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 bg-[#00694C]/10 rounded-lg flex items-center justify-center border border-[#00694C]/15 shrink-0">
-                    <FileText className="w-5 h-5 text-[#00694C]" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-bold text-slate-800 tracking-tight">{staffProfile?.user?.name}</h2>
-                      <span className="bg-[#00694C]/10 text-[#00694C] px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider">{staffProfile?.role}</span>
+            <div className="p-3 sm:p-6 bg-slate-100/70">
+              <div
+                id="monthly-report-container"
+                className="max-w-[960px] mx-auto bg-white border border-slate-300 text-slate-900 p-6 sm:p-10 print:p-8 print:border-0"
+              >
+                {/* Classic Corporate Document Header */}
+                <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-6 pb-5 border-b-2 border-slate-900">
+                  <div className="flex items-start gap-3.5">
+                    <img
+                      src={companyLogo}
+                      alt={companyName}
+                      className="w-16 h-16 object-contain shrink-0"
+                    />
+                    <div className="leading-snug">
+                      <h1 className="text-lg font-bold tracking-wide text-slate-900 uppercase">
+                        {companyName}
+                      </h1>
+                      <p className="text-xs font-medium text-slate-700">Frutas y Verduras S.L. · HR &amp; Attendance</p>
+                      <div className="mt-1 text-[11px] text-slate-600 space-y-0.5">
+                        {companyAddress && <p>{companyAddress}</p>}
+                        {(companyEmail || companyPhone) && (
+                          <p>{[companyEmail, companyPhone ? `Tel: ${companyPhone}` : ""].filter(Boolean).join(" · ")}</p>
+                        )}
+                      </div>
                     </div>
-                    <p className="text-slate-400 text-[11px] font-medium mt-0.5 flex items-center gap-1.5">
-                      <MapPin size={10} className="shrink-0" />
-                      {staffProfile?.store_name || 'Unassigned'}
-                      <span className="text-slate-300">•</span>
-                      <span className="text-slate-500 font-semibold">{new Date(reportMonth + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} Report</span>
+                  </div>
+
+                  <div className="sm:text-right print:text-right shrink-0 w-full sm:w-auto">
+                    <h2 className="text-base sm:text-lg font-bold uppercase tracking-widest text-slate-900">
+                      Monthly Attendance Report
+                    </h2>
+                    <table className="text-xs sm:ml-auto print:ml-auto mt-1.5 border-collapse">
+                      <tbody>
+                        <tr>
+                          <td className="pr-3 py-0.5 text-slate-500 text-left sm:text-right">Report Period</td>
+                          <td className="py-0.5 font-semibold text-slate-900 text-left sm:text-right">
+                            {new Date(reportMonth + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="pr-3 py-0.5 text-slate-500 text-left sm:text-right">Reference</td>
+                          <td className="py-0.5 font-mono text-slate-800 text-left sm:text-right">
+                            ATT-{reportMonth.replace('-', '')}-{String(staffProfile?.id || staffId).padStart(3, '0')}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="pr-3 py-0.5 text-slate-500 text-left sm:text-right">Generated</td>
+                          <td className="py-0.5 text-slate-800 tabular-nums text-left sm:text-right">
+                            {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* 2-Column Employee Information & Reporting Summary */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 py-5 text-xs">
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-900 pb-1 mb-2 border-b border-slate-300">
+                      Employee Details
                     </p>
+                    <table className="w-full text-xs border-collapse">
+                      <tbody>
+                        <tr>
+                          <td className="py-0.5 text-slate-500 w-28">Full Name</td>
+                          <td className="py-0.5 font-bold text-slate-900">{staffProfile?.user?.name || "—"}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-500">Designation</td>
+                          <td className="py-0.5 text-slate-900">{staffProfile?.role || "Staff"}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-500">Email</td>
+                          <td className="py-0.5 text-slate-800 break-all">{staffProfile?.user?.email || "—"}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-500">Branch / Store</td>
+                          <td className="py-0.5 text-slate-900">{staffProfile?.store_name || "Unassigned"}</td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
-                </div>
-              </div>
-              
-              {/* Stat Cards — compact horizontal strip */}
-              <div className="grid grid-cols-4 gap-3 mb-5">
-                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 hover:shadow-md transition-all">
-                  <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 shrink-0">
-                    <CheckCircle size={14} strokeWidth={2.5} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="pdf-stat-label text-[9px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Days Present</div>
-                    <div className="pdf-stat-value text-lg font-black text-slate-800 leading-tight whitespace-nowrap">{reportData.daysPresent}</div>
+
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-900 pb-1 mb-2 border-b border-slate-300">
+                      Period Summary
+                    </p>
+                    <table className="w-full text-xs border-collapse">
+                      <tbody>
+                        <tr>
+                          <td className="py-0.5 text-slate-500 w-32">Employee ID</td>
+                          <td className="py-0.5 font-mono text-slate-900">#{staffProfile?.id || staffId}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-500">Recorded Entries</td>
+                          <td className="py-0.5 text-slate-900 tabular-nums">{reportData.shifts.length}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-500">Total Hours Worked</td>
+                          <td className="py-0.5 font-bold text-slate-900 tabular-nums">{reportData.totalHours}</td>
+                        </tr>
+                        <tr>
+                          <td className="py-0.5 text-slate-500">Attendance Rate</td>
+                          <td className="py-0.5 font-semibold text-[#00694C] tabular-nums">{reportData.attendanceRate}%</td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
-                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 hover:shadow-md transition-all">
-                  <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shrink-0">
-                    <Clock size={14} strokeWidth={2.5} />
+                {/* Flat Classic KPI Summary Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 border border-slate-300 divide-y sm:divide-y-0 sm:divide-x print:divide-y-0 print:divide-x divide-slate-300 mb-6 bg-slate-50/70">
+                  <div className="px-3.5 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Days Present</p>
+                    <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{reportData.daysPresent}</p>
                   </div>
-                  <div className="min-w-0">
-                    <div className="pdf-stat-label text-[9px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Total Hours</div>
-                    <div className="pdf-stat-value text-lg font-black text-slate-800 leading-tight whitespace-nowrap">{reportData.totalHours}</div>
+                  <div className="px-3.5 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Hours</p>
+                    <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{reportData.totalHours}</p>
+                  </div>
+                  <div className="px-3.5 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Days Absent</p>
+                    <p className={`text-lg font-bold tabular-nums mt-0.5 ${reportData.daysAbsent > 0 ? "text-red-700" : "text-slate-900"}`}>{reportData.daysAbsent}</p>
+                  </div>
+                  <div className="px-3.5 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Days Off</p>
+                    <p className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">{reportData.daysOff}</p>
+                  </div>
+                  <div className="px-3.5 py-3 col-span-2 sm:col-span-1 print:col-span-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Attendance</p>
+                    <p className="text-lg font-bold text-[#00694C] tabular-nums mt-0.5">{reportData.attendanceRate}%</p>
                   </div>
                 </div>
 
-                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 hover:shadow-md transition-all">
-                  <div className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center border border-red-100 shrink-0">
-                    <Ban size={14} strokeWidth={2.5} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="pdf-stat-label text-[9px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Days Absent</div>
-                    <div className="pdf-stat-value text-lg font-black text-red-600 leading-tight whitespace-nowrap">{reportData.daysAbsent}</div>
-                  </div>
-                </div>
-
-                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3 hover:shadow-md transition-all">
-                  <div className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100 shrink-0">
-                    <Calendar size={14} strokeWidth={2.5} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="pdf-stat-label text-[9px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Days Off</div>
-                    <div className="pdf-stat-value text-lg font-black text-orange-600 leading-tight whitespace-nowrap">{reportData.daysOff}</div>
-                  </div>
-                </div>
-              </div>
-              
-              {/* Shift Log Table */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-                  <h4 className="font-bold text-slate-800 uppercase tracking-wider text-sm flex items-center gap-2">
-                    <Calendar size={16} className="text-slate-400" /> Shift Log
-                  </h4>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500">
-                        <th className="py-2.5 px-6 font-bold text-xs uppercase tracking-widest w-[20%]">Date</th>
-                        <th className="py-2.5 px-6 font-bold text-xs uppercase tracking-widest w-[20%]">Status</th>
-                        <th className="py-2.5 px-6 font-bold text-xs uppercase tracking-widest w-[25%]">Time</th>
-                        <th className="py-2.5 px-6 font-bold text-xs uppercase tracking-widest w-[25%]">Store</th>
-                        <th className="py-2.5 px-6 font-bold text-xs uppercase tracking-widest text-right report-edit-btn w-[10%]">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {reportData.shifts.length === 0 ? (
-                        <tr><td colSpan="5" className="py-12 text-center text-slate-400 font-medium">No records found for this month</td></tr>
-                      ) : (
-                        reportData.shifts.map(shift => (
-                          <tr key={shift.id} className="hover:bg-slate-50/80 transition-colors group">
-                            <td className="py-2.5 px-6 font-semibold text-slate-700 text-sm">{formatDate(shift.date)}</td>
-                            <td className="py-2.5 px-6">
-                              {shift.status === 'ABSENT' ? (
-                                <span className="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold tracking-wide rounded-md bg-red-50 text-red-600 border border-red-200 whitespace-nowrap">ABSENT</span>
-                              ) : shift.status === 'DAY_OFF' ? (
-                                <span className="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold tracking-wide rounded-md bg-orange-50 text-orange-600 border border-orange-200 whitespace-nowrap">DAY OFF</span>
-                              ) : (
-                                <span className="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold tracking-wide rounded-md bg-emerald-50 text-emerald-600 border border-emerald-200 whitespace-nowrap">PRESENT</span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-6 text-slate-600 font-medium text-sm">
-                              {shift.start_time ? `${formatTime(shift.start_time)} - ${shift.end_time ? formatTime(shift.end_time) : '?'}` : '—'}
-                            </td>
-                            <td className="py-2.5 px-6 text-slate-600 font-medium text-sm">
-                              {shift.store_name ? (
-                                <div className="flex items-center gap-1.5">
-                                  <MapPin size={13} className="text-slate-400" />
-                                  <span className="truncate">{shift.store_name}</span>
-                                </div>
-                              ) : '—'}
-                            </td>
-                            <td className="py-2.5 px-6 text-right report-edit-btn">
-                              <button 
-                                onClick={() => {
-                                  if (shift.status === 'ABSENT' || shift.status === 'DAY_OFF') {
-                                    setEditOffDay(shift); setOffDayOpen(true);
-                                  } else {
-                                    setEditShift(shift); setShiftOpen(true);
-                                  }
-                                }} 
-                                className="inline-flex items-center justify-center w-8 h-8 text-slate-400 hover:text-[#00694C] hover:bg-emerald-50 border border-transparent hover:border-emerald-100 rounded-lg transition-all cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100" 
-                                title="Edit Record"
-                              >
-                                <Edit size={14} strokeWidth={2.5} />
-                              </button>
+                {/* Classic Corporate Attendance & Shift Log Table */}
+                <div className="mb-8">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-900 mb-2">
+                    Attendance &amp; Shift Log
+                  </p>
+                  <div className="overflow-x-auto print:overflow-visible">
+                    <table className="w-full min-w-[660px] print:min-w-0 text-left text-xs border-collapse border border-slate-300">
+                      <thead>
+                        <tr className="bg-slate-100 border-b border-slate-900 text-[10px] font-bold uppercase tracking-wider text-slate-900">
+                          <th className="py-2.5 px-2.5 text-center w-9 border-r border-slate-200">#</th>
+                          <th className="py-2.5 px-2.5 border-r border-slate-200">Date</th>
+                          <th className="py-2.5 px-2 border-r border-slate-200">Day</th>
+                          <th className="py-2.5 px-2.5 border-r border-slate-200">Status</th>
+                          <th className="py-2.5 px-2.5 border-r border-slate-200">Clock In</th>
+                          <th className="py-2.5 px-2.5 border-r border-slate-200">Clock Out</th>
+                          <th className="py-2.5 px-2.5 text-right border-r border-slate-200">Duration</th>
+                          <th className="py-2.5 px-2.5 border-r border-slate-200">Store / Branch</th>
+                          <th className="py-2.5 px-2.5">Notes</th>
+                          <th className="py-2.5 px-2 text-center report-edit-btn border-l border-slate-200 w-16">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {reportData.shifts.length === 0 ? (
+                          <tr>
+                            <td colSpan={10} className="py-10 text-center text-slate-400">
+                              No attendance records found for this month.
                             </td>
                           </tr>
-                        ))
+                        ) : (
+                          reportData.shifts.map((shift, idx) => (
+                            <tr key={shift.id} className="hover:bg-slate-50/70 transition-colors">
+                              <td className="py-2 px-2.5 text-center text-slate-500 tabular-nums border-r border-slate-100">{idx + 1}</td>
+                              <td className="py-2 px-2.5 font-semibold text-slate-900 whitespace-nowrap tabular-nums border-r border-slate-100">{formatDate(shift.date)}</td>
+                              <td className="py-2 px-2 text-slate-600 whitespace-nowrap border-r border-slate-100">{shift.dayOfWeek}</td>
+                              <td className="py-2 px-2.5 whitespace-nowrap border-r border-slate-100">
+                                {shift.status === 'ABSENT' ? (
+                                  <span className="inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-red-300 bg-red-50 text-red-700 rounded-sm">Absent</span>
+                                ) : shift.status === 'DAY_OFF' ? (
+                                  <span className="inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-amber-300 bg-amber-50 text-amber-800 rounded-sm">Day Off</span>
+                                ) : shift.status === 'IN_PROGRESS' ? (
+                                  <span className="inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-blue-300 bg-blue-50 text-blue-700 rounded-sm">Active</span>
+                                ) : (
+                                  <span className="inline-flex px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide border border-emerald-300 bg-emerald-50 text-emerald-800 rounded-sm">Present</span>
+                                )}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-800 whitespace-nowrap tabular-nums border-r border-slate-100">
+                                {shift.start_time ? formatTime(shift.start_time) : "—"}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-800 whitespace-nowrap tabular-nums border-r border-slate-100">
+                                {shift.end_time ? formatTime(shift.end_time) : "—"}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-semibold text-slate-900 whitespace-nowrap tabular-nums border-r border-slate-100">
+                                {shift.durationLabel}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-700 max-w-[160px] truncate border-r border-slate-100">
+                                {shift.store_name || "—"}
+                              </td>
+                              <td className="py-2 px-2.5 text-slate-500 max-w-[160px] truncate">
+                                {shift.notes || "—"}
+                              </td>
+                              <td className="py-1.5 px-2 text-center report-edit-btn border-l border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (shift.status === 'ABSENT' || shift.status === 'DAY_OFF') {
+                                      setEditOffDay(shift); setOffDayOpen(true);
+                                    } else {
+                                      setEditShift(shift); setShiftOpen(true);
+                                    }
+                                  }}
+                                  className="inline-flex items-center justify-center p-1.5 text-blue-700 bg-blue-50 border border-blue-200/80 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
+                                  title="Edit Record"
+                                >
+                                  <Edit size={13} strokeWidth={2.2} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                      {reportData.shifts.length > 0 && (
+                        <tfoot>
+                          <tr className="bg-slate-50 border-t-2 border-slate-900 font-bold text-slate-900">
+                            <td colSpan={6} className="py-2.5 px-2.5 text-[11px] uppercase tracking-wider">
+                              Monthly Total ({reportData.shifts.length} entries · {reportData.daysPresent} present · {reportData.daysAbsent} absent · {reportData.daysOff} off)
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right tabular-nums whitespace-nowrap border-l border-slate-200">
+                              {reportData.totalHours}
+                            </td>
+                            <td colSpan={2} className="py-2.5 px-2.5 border-l border-slate-200"></td>
+                            <td className="py-2.5 px-2 report-edit-btn border-l border-slate-200"></td>
+                          </tr>
+                        </tfoot>
                       )}
-                    </tbody>
-                  </table>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Classic HR Sign-Off & Approval Section */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-8 pt-10 text-xs">
+                  <div className="text-center">
+                    <div className="border-t border-slate-400 pt-2">
+                      <p className="font-bold text-slate-800">Prepared By</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">HR / Administration</p>
+                    </div>
+                  </div>
+                  <div className="text-center">
+                    <div className="border-t border-slate-400 pt-2">
+                      <p className="font-bold text-slate-800">Employee Signature</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{staffProfile?.user?.name || "Employee"}</p>
+                    </div>
+                  </div>
+                  <div className="text-center">
+                    <div className="border-t border-slate-400 pt-2">
+                      <p className="font-bold text-slate-800">Manager Approval</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{staffProfile?.store_name || "Branch Manager"}</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Minimal Document Footer */}
+                <div className="mt-8 pt-3 border-t border-slate-200 flex flex-col sm:flex-row print:flex-row items-center justify-between gap-1 text-[10.5px] text-slate-500">
+                  <span>{companyName} · Official Attendance Record</span>
+                  <span>{[companyAddress, companyEmail, companyPhone].filter(Boolean).join(" · ")}</span>
                 </div>
               </div>
             </div>
@@ -1065,30 +1250,63 @@ export default function StaffDetailsPage() {
       </div>
 
       <Modal open={shiftOpen} onClose={() => { setShiftOpen(false); setEditShift(null); }} title={
-        <div className="flex items-center gap-2.5 text-emerald-700">
-          <Calendar size={18} className="text-emerald-500" />
+        <div className="flex items-center gap-2.5 text-[#00694C]">
+          <Calendar size={18} className="text-[#00694C]" />
           <span>{editShift ? "Edit Shift" : "Add Shift"}</span>
         </div>
       }>
-        <FormModal fields={shiftFields} initialValues={editShift || {}} onSubmit={handleSaveShift} submitLabel={editShift ? "Update Shift" : "Save Shift"} />
+        <FormModal
+          key={editShift ? `edit-shift-${editShift.id}` : "new-shift"}
+          fields={shiftFields}
+          initialValues={
+            editShift
+              ? {
+                  ...editShift,
+                  start_time: editShift.start_time ? String(editShift.start_time).slice(0, 5) : "",
+                  end_time: editShift.end_time ? String(editShift.end_time).slice(0, 5) : "",
+                  break_start: editShift.break_start ? String(editShift.break_start).slice(0, 5) : "",
+                  break_end: editShift.break_end ? String(editShift.break_end).slice(0, 5) : "",
+                  break_duration_minutes: editShift.break_duration_minutes ?? 0,
+                  status: editShift.status || "SCHEDULED",
+                }
+              : { status: "SCHEDULED", break_duration_minutes: 0 }
+          }
+          onSubmit={handleSaveShift}
+          onCancel={() => { setShiftOpen(false); setEditShift(null); }}
+          submitLabel={editShift ? "Update Shift" : "Save Shift"}
+        />
       </Modal>
 
       <Modal open={taskOpen} onClose={() => { setTaskOpen(false); setEditTask(null); }} title={
-        <div className="flex items-center gap-2.5 text-emerald-700">
-          <ClipboardList size={18} className="text-emerald-500" />
+        <div className="flex items-center gap-2.5 text-[#00694C]">
+          <ClipboardList size={18} className="text-[#00694C]" />
           <span>{editTask ? "Edit Task" : "Add Task"}</span>
         </div>
       }>
-        <FormModal fields={taskFields} initialValues={editTask || {}} onSubmit={handleSaveTask} submitLabel={editTask ? "Update Task" : "Save Task"} />
+        <FormModal
+          key={editTask ? `edit-task-${editTask.id}` : "new-task"}
+          fields={taskFields}
+          initialValues={editTask || {}}
+          onSubmit={handleSaveTask}
+          onCancel={() => { setTaskOpen(false); setEditTask(null); }}
+          submitLabel={editTask ? "Update Task" : "Save Task"}
+        />
       </Modal>
 
       <Modal open={offDayOpen} onClose={() => { setOffDayOpen(false); setEditOffDay(null); }} title={
-        <div className="flex items-center gap-2.5 text-emerald-700">
-          <Ban size={18} className="text-emerald-500" />
+        <div className="flex items-center gap-2.5 text-[#00694C]">
+          <Ban size={18} className="text-[#00694C]" />
           <span>{editOffDay ? "Edit Record" : "Add Record"}</span>
         </div>
       }>
-        <FormModal fields={offDayFields} initialValues={editOffDay || {}} onSubmit={handleSaveOffDay} submitLabel={editOffDay ? "Update Record" : "Save Record"} />
+        <FormModal
+          key={editOffDay ? `edit-off-${editOffDay.id}` : "new-off"}
+          fields={offDayFields}
+          initialValues={editOffDay || {}}
+          onSubmit={handleSaveOffDay}
+          onCancel={() => { setOffDayOpen(false); setEditOffDay(null); }}
+          submitLabel={editOffDay ? "Update Record" : "Save Record"}
+        />
       </Modal>
 
       <ConfirmDialog open={!!deleteShift} onClose={() => setDeleteShift(null)} onConfirm={handleDeleteShift} title="Delete Shift" message="Are you sure you want to delete this shift?" />

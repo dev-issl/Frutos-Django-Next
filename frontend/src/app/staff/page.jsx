@@ -8,7 +8,7 @@ import { Bell, Calendar, Euro, FileText, LogOut, MessageSquare, Settings, Clock,
 import StaffOrders from "./_components/StaffOrders";
 import StaffProducts from "./_components/StaffProducts";
 import StaffAnnouncements from "./_components/StaffAnnouncements";
-import StaffNotifications from "./_components/StaffNotifications";
+import StaffNotifications, { getNotificationTarget } from "./_components/StaffNotifications";
 import StaffRequestDayOff from "./_components/StaffRequestDayOff";
 import StaffStoreInfo from "./_components/StaffStoreInfo";
 import StaffProfileSettings from "./_components/StaffProfileSettings";
@@ -272,22 +272,29 @@ export default function StaffDashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F1F6EB] flex font-sans text-slate-800 selection:bg-[#00694C] selection:text-white">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F1F6EB] flex font-sans text-slate-800 selection:bg-[#00694C] selection:text-white">
 
       {/* Mobile Header & Menu Toggle */}
-      <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 z-40">
-        <div className="flex items-center gap-2">
-          <Menu className="w-6 h-6 text-[#00694C]" onClick={() => setMobileMenuOpen(true)} />
-          <span className="font-serif font-bold text-xl text-[#00694C]">El Árbol</span>
+      <div className="md:hidden fixed top-0 left-0 right-0 h-14 sm:h-16 bg-white border-b border-slate-200 flex items-center justify-between gap-2 px-3 sm:px-4 z-40 shadow-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open menu"
+            className="p-1.5 -ml-1 rounded-lg hover:bg-slate-100 cursor-pointer shrink-0"
+          >
+            <Menu className="w-5 h-5 text-[#00694C]" />
+          </button>
+          <span className="font-serif font-bold text-base sm:text-xl text-[#00694C] truncate">El Árbol</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {current_active_shift && (
-            <button onClick={handleCheckOut} disabled={isCheckingOut} className="text-xs bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-full font-bold shadow-sm transition-colors cursor-pointer">
+            <button onClick={handleCheckOut} disabled={isCheckingOut} className="text-[11px] sm:text-xs bg-red-600 hover:bg-red-700 text-white px-2.5 sm:px-3 py-1.5 rounded-full font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap">
               {isCheckingOut ? "Ending..." : "End Shift"}
             </button>
           )}
-          <button onClick={logout} className="text-slate-400 hover:text-red-500 transition-colors p-1 cursor-pointer">
-            <LogOut className="w-5 h-5" />
+          <button onClick={logout} aria-label="Logout" className="text-slate-400 hover:text-red-500 transition-colors p-1 cursor-pointer">
+            <LogOut className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
           <div className="w-8 h-8 bg-[#00694C] rounded-full flex items-center justify-center text-white font-bold text-sm overflow-hidden shrink-0">
             {profile?.photo ? (
@@ -301,11 +308,11 @@ export default function StaffDashboardPage() {
 
       {/* Sidebar Overlay */}
       <div 
-        className={`md:hidden fixed inset-0 bg-black/50 z-50 transition-opacity duration-700 ease-in-out ${mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`} 
+        className={`md:hidden fixed inset-0 bg-black/50 backdrop-blur-[1px] z-50 transition-opacity duration-300 ease-in-out ${mobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`} 
         onClick={() => setMobileMenuOpen(false)}
       >
         <div 
-          className={`w-56 h-full bg-[#005940] text-white flex flex-col shadow-2xl transform transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`} 
+          className={`w-[250px] max-w-[82vw] h-full bg-[#005940] text-white flex flex-col shadow-2xl transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`} 
           onClick={e => e.stopPropagation()}
         >
           <div className="p-5 pb-4 border-b border-white/10 bg-[#004A3A] relative">
@@ -447,10 +454,10 @@ export default function StaffDashboardPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 md:p-10 pt-20 md:pt-10 overflow-y-auto w-full">
-        <div className="max-w-6xl mx-auto">
+      <main className="flex-1 min-w-0 max-w-full overflow-y-auto overflow-x-clip p-3 sm:p-5 md:p-7 lg:p-10 pt-[70px] sm:pt-20 md:pt-7 lg:pt-10 w-full">
+        <div className="max-w-6xl mx-auto w-full min-w-0">
 
-          <header className="flex justify-between items-center mb-10 hidden md:flex">
+          <header className="hidden md:flex flex-wrap justify-between items-center gap-3 mb-6 lg:mb-10">
             <div className="flex items-center gap-3 text-sm font-semibold flex-wrap">
               <span className="italic font-serif text-[#00694C] text-lg">El Árbol</span>
               {current_active_shift && current_active_shift.store_name && (
@@ -737,7 +744,7 @@ export default function StaffDashboardPage() {
                 </div>
               </div>
 
-              <div className="grid md:grid-cols-2 gap-12 lg:gap-16">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-14">
                 {/* Recent Notifications */}
                 <div>
                   <div className="flex justify-between items-center mb-6">
@@ -745,15 +752,39 @@ export default function StaffDashboardPage() {
                     <button onClick={() => setActiveTab('NOTIFICATIONS')} className="text-[10px] font-bold text-[#00694C] uppercase tracking-widest hover:text-[#004A3A] transition-colors cursor-pointer">View All</button>
                   </div>
                   <div className="space-y-3">
-                    {notifications?.length > 0 ? notifications.slice(0, 5).map((n, i) => (
-                      <div key={n.id || i} className="bg-white rounded-xl p-5 shadow-sm flex gap-4 hover:shadow-md transition-shadow relative group">
+                    {notifications?.length > 0 ? notifications.slice(0, 5).map((n, i) => {
+                      const target = getNotificationTarget(n);
+                      return (
+                      <div
+                        key={n.id || i}
+                        onClick={async () => {
+                          if (!n.is_read) {
+                            try {
+                              await api.patch(`/api/staff/me/notifications/${n.id}/`, { is_read: true });
+                              mutate(prev => prev ? {
+                                ...prev,
+                                notifications: prev.notifications.map(notif => notif.id === n.id ? { ...notif, is_read: true } : notif)
+                              } : prev, false);
+                            } catch (err) {
+                              console.error(err);
+                            }
+                          }
+                          setActiveTab(target?.tab || "NOTIFICATIONS");
+                        }}
+                        className="bg-white rounded-xl p-5 shadow-sm flex gap-4 hover:shadow-md transition-shadow relative group cursor-pointer"
+                      >
                         <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${!n.is_read ? 'bg-[#009b72]' : 'bg-transparent'}`}></div>
-                        <div className="flex-1">
-                          <div className="flex justify-between items-start mb-1">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex justify-between items-start gap-2 mb-1">
                             <h4 className="text-sm font-semibold text-[#004A3A] pr-4 leading-snug">{n.title}</h4>
                             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider shrink-0 mt-0.5">{formatTimeAgo(n.created_at)}</span>
                           </div>
                           <p className="text-xs text-slate-500 font-medium pr-6">{n.message || n.msg}</p>
+                          {target && (
+                            <span className="inline-flex items-center gap-1 mt-2 text-[11px] font-bold text-[#00694C] group-hover:underline">
+                              {target.label} <ArrowRight className="w-3 h-3" />
+                            </span>
+                          )}
                         </div>
                         <button
                           onClick={async (e) => {
@@ -774,7 +805,8 @@ export default function StaffDashboardPage() {
                           <XIcon className="w-4 h-4" />
                         </button>
                       </div>
-                    )) : (
+                      );
+                    }) : (
                       <div className="text-sm text-slate-500 p-4 bg-white rounded-xl shadow-sm border border-slate-100">No new notifications.</div>
                     )}
                   </div>
@@ -819,8 +851,8 @@ export default function StaffDashboardPage() {
 
       {/* Store Switcher Modal (from navbar Attendance button) */}
       {showStoreSwitcherModal && (
-        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 " onClick={() => setShowStoreSwitcherModal(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-2 sm:p-4" onClick={() => setShowStoreSwitcherModal(false)}>
+          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-[#00694C] to-[#00896A] p-6 flex items-center justify-between">
               <div>

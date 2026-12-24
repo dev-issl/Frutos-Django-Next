@@ -95,9 +95,9 @@ function TrackOrdersSection({ profile }) {
   const data = rawData?.results || (Array.isArray(rawData) ? rawData : []);
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-serif text-[#004A3A] font-medium tracking-tight">Recent Orders</h2>
+    <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-3 sm:p-6 w-full min-w-0">
+      <div className="flex flex-wrap justify-between items-center gap-2 mb-4 sm:mb-6">
+        <h2 className="text-lg sm:text-xl font-serif text-[#004A3A] font-medium tracking-tight">Recent Orders</h2>
         <button onClick={() => mutate()} className="flex items-center justify-center w-8 h-8 rounded-full hover:bg-slate-100 text-[#00694C] transition-colors cursor-pointer" title="Refresh">
           <RefreshCw className="w-4 h-4" />
         </button>

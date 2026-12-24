@@ -257,18 +257,18 @@ export default function StaffPage() {
             onSearch={(q) => { setSearch(q); setPage(1); }}
             onRowClick={(row) => router.push(`/dashboard/staff/${row.id}`)}
             actions={(row) => (
-              <div className="flex items-center justify-center gap-2">
-                <button onClick={(e) => { e.stopPropagation(); setViewStaff(row); }} className="p-1.5 md:p-2 rounded-lg text-emerald-600 bg-emerald-50 hover:bg-emerald-100 transition-colors shadow-sm ring-1 ring-emerald-500/10 cursor-pointer" title="View Profile">
-                  <Eye size={15} />
+              <div className="flex items-center justify-center gap-1.5">
+                <button onClick={(e) => { e.stopPropagation(); setViewStaff(row); }} className="inline-flex items-center justify-center p-1.5 md:p-2 rounded-lg text-emerald-700 bg-emerald-50 border border-emerald-200/80 hover:bg-emerald-100 transition-colors cursor-pointer" title="View Profile">
+                  <Eye size={15} strokeWidth={2.2} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); setPermissionsItem(row); }} className="p-1.5 md:p-2 rounded-lg text-blue-600 bg-blue-50 hover:bg-blue-100 transition-colors shadow-sm ring-1 ring-blue-500/10 cursor-pointer" title="Permissions">
-                  <Shield size={15} />
+                <button onClick={(e) => { e.stopPropagation(); setPermissionsItem(row); }} className="inline-flex items-center justify-center p-1.5 md:p-2 rounded-lg text-blue-700 bg-blue-50 border border-blue-200/80 hover:bg-blue-100 transition-colors cursor-pointer" title="Permissions">
+                  <Shield size={15} strokeWidth={2.2} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); setEditItem(row); }} className="p-1.5 md:p-2 rounded-lg text-amber-600 bg-amber-50 hover:bg-amber-100 transition-colors shadow-sm ring-1 ring-amber-500/10 cursor-pointer" title="Edit Staff Details">
-                  <Edit size={15} />
+                <button onClick={(e) => { e.stopPropagation(); setEditItem(row); }} className="inline-flex items-center justify-center p-1.5 md:p-2 rounded-lg text-amber-700 bg-amber-50 border border-amber-200/80 hover:bg-amber-100 transition-colors cursor-pointer" title="Edit Staff Details">
+                  <Edit size={15} strokeWidth={2.2} />
                 </button>
-                <button onClick={(e) => { e.stopPropagation(); setDeleteItem(row); }} className="p-1.5 md:p-2 rounded-lg text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors shadow-sm ring-1 ring-rose-500/10 cursor-pointer" title="Delete">
-                  <Trash2 size={15} />
+                <button onClick={(e) => { e.stopPropagation(); setDeleteItem(row); }} className="inline-flex items-center justify-center p-1.5 md:p-2 rounded-lg text-rose-700 bg-rose-50 border border-rose-200/80 hover:bg-rose-100 transition-colors cursor-pointer" title="Delete">
+                  <Trash2 size={15} strokeWidth={2.2} />
                 </button>
               </div>
             )}
@@ -285,7 +285,7 @@ export default function StaffPage() {
         </div>
       } maxWidth="max-w-2xl">
         <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.target); handleCreate(Object.fromEntries(fd)); }} className="flex flex-col">
-          <div className="p-8 grid grid-cols-1 md:grid-cols-2 gap-7 bg-slate-50/50">
+          <div className="p-4 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-7 bg-slate-50/50">
             {/* Full Name */}
             <div className="space-y-2.5">
               <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Full Name *</label>
@@ -353,7 +353,7 @@ export default function StaffPage() {
             </div>
           </div>
 
-          <div className="p-5 bg-slate-100/50 border-t border-slate-100 flex justify-end gap-3 rounded-b-2xl">
+          <div className="p-3 sm:p-5 bg-slate-100/50 border-t border-slate-100 flex flex-wrap justify-end gap-2 sm:gap-3 rounded-b-2xl">
             <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer">Cancel</button>
             <button type="submit" className="px-4 py-2 text-sm font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors flex items-center gap-2 cursor-pointer">
               <Plus size={16} /> Create Staff Member
@@ -370,7 +370,7 @@ export default function StaffPage() {
       } maxWidth="max-w-2xl">
         {editItem && (
           <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.target); handleUpdate(Object.fromEntries(fd)); }} className="flex flex-col">
-            <div className="p-8 grid grid-cols-1 md:grid-cols-2 gap-7 bg-slate-50/50">
+            <div className="p-4 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-7 bg-slate-50/50">
               {/* Full Name */}
               <div className="space-y-2.5">
                 <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">Full Name *</label>
@@ -438,7 +438,7 @@ export default function StaffPage() {
               </div>
             </div>
 
-            <div className="p-5 bg-slate-100/50 border-t border-slate-100 flex justify-end gap-3 rounded-b-2xl">
+            <div className="p-3 sm:p-5 bg-slate-100/50 border-t border-slate-100 flex flex-wrap justify-end gap-2 sm:gap-3 rounded-b-2xl">
               <button type="button" onClick={() => setEditItem(null)} className="px-4 py-2 text-sm font-bold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer">Cancel</button>
               <button type="submit" className="px-4 py-2 text-sm font-bold bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-colors flex items-center gap-2 cursor-pointer">
                 <Edit size={16} /> Update Staff
@@ -481,7 +481,7 @@ export default function StaffPage() {
             <hr className="my-6 border-slate-100" />
 
             {/* Details Grid */}
-            <div className="grid grid-cols-2 gap-y-6 gap-x-4 px-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 sm:gap-y-6 gap-x-4 px-2">
               <div>
                 <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Staff ID</p>
                 <p className="text-sm font-semibold text-slate-800 flex items-center gap-2">
@@ -532,7 +532,7 @@ export default function StaffPage() {
               </div>
             </div>
 
-            <div className="mt-8 flex justify-end gap-3 px-2">
+            <div className="mt-6 sm:mt-8 flex flex-wrap justify-end gap-2 sm:gap-3 px-2">
               <button type="button" onClick={() => setViewStaff(null)} className="px-4 py-2 text-sm font-semibold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer shadow-sm">
                 Close
               </button>
@@ -611,7 +611,7 @@ export default function StaffPage() {
           <div className="flex flex-col gap-3 p-4 bg-slate-50 border border-slate-100 rounded-xl mt-2">
             <p className="text-sm font-bold text-slate-700 mb-1">Restricted Stores</p>
             <p className="text-xs text-slate-500 mb-2">Check the stores where this staff member is NOT allowed to check in.</p>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {stores.map(store => (
                 <label key={store.id} className="flex items-center gap-3 cursor-pointer">
                   <input

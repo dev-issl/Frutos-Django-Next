@@ -131,14 +131,17 @@ export default function ProductForm({
     restaurant_price: "", restaurant_discount_price: "", restaurant_unit: "", restaurant_minimum_purchase: "",
     minimum_purchase: "", tax_rate: "",
     stock: "", wholesale_stock: "", restaurant_stock: "", is_active: "true",
-    is_unlimited_stock: Boolean(initialValues?.is_unlimited_stock ?? draftForm?.is_unlimited_stock),
-    is_unlimited_wholesale_stock: Boolean(initialValues?.is_unlimited_wholesale_stock ?? draftForm?.is_unlimited_wholesale_stock),
-    is_unlimited_restaurant_stock: Boolean(initialValues?.is_unlimited_restaurant_stock ?? draftForm?.is_unlimited_restaurant_stock),
+    is_unlimited_stock: true,
+    is_unlimited_wholesale_stock: true,
+    is_unlimited_restaurant_stock: true,
     weight: "", length: "", width: "", height: "",
     shop: "", stores: [], brand: "", category: "", sub_category: "", shipping_category: "",
     colors: [], sizes: [],
     ...(draftForm || {}),
     ...initialValues,
+    is_unlimited_stock:            Boolean(initialValues?.is_unlimited_stock            ?? draftForm?.is_unlimited_stock            ?? true),
+    is_unlimited_wholesale_stock:  Boolean(initialValues?.is_unlimited_wholesale_stock  ?? draftForm?.is_unlimited_wholesale_stock  ?? true),
+    is_unlimited_restaurant_stock: Boolean(initialValues?.is_unlimited_restaurant_stock ?? draftForm?.is_unlimited_restaurant_stock ?? true),
     short_description:      initialValues?.short_description      ?? draftForm?.short_description      ?? "",
     nutritional_info:       initialValues?.nutritional_info       ?? draftForm?.nutritional_info       ?? "",
     nutrition_serving_size: initialValues?.nutrition_serving_size ?? draftForm?.nutrition_serving_size ?? "per 100g",
@@ -920,16 +923,15 @@ export default function ProductForm({
                 />
               </div>
               <div>
-                <label className={labelCls}>Stock {!form.is_unlimited_stock && <span className="text-red-500">*</span>}</label>
+                <label className={labelCls}>Stock <span className="text-slate-400 font-normal normal-case">(optional)</span></label>
                 <input
-                  required={!form.is_unlimited_stock}
                   disabled={form.is_unlimited_stock}
                   type="number"
                   min="0"
                   className={`${inputCls} ${form.is_unlimited_stock ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`}
                   value={form.is_unlimited_stock ? "" : form.stock}
                   onChange={e => handleChange("stock", e.target.value)}
-                  placeholder={form.is_unlimited_stock ? "∞ Unlimited" : "0"}
+                  placeholder={form.is_unlimited_stock ? "∞ Unlimited" : "0 (optional)"}
                 />
                 <label className="flex items-center gap-2 mt-2 cursor-pointer select-none">
                   <input
@@ -983,7 +985,7 @@ export default function ProductForm({
                   onChange={e => handleChange("minimum_purchase", e.target.value)} placeholder="e.g., 5" />
               </div>
               <div>
-                <label className={labelCls}>Stock</label>
+                <label className={labelCls}>Stock <span className="text-slate-400 font-normal normal-case">(optional)</span></label>
                 <input
                   disabled={form.is_unlimited_wholesale_stock}
                   type="number"
@@ -991,7 +993,7 @@ export default function ProductForm({
                   className={`${inputCls} ${form.is_unlimited_wholesale_stock ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`}
                   value={form.is_unlimited_wholesale_stock ? "" : (form.wholesale_stock || "")}
                   onChange={e => handleChange("wholesale_stock", e.target.value)}
-                  placeholder={form.is_unlimited_wholesale_stock ? "∞ Unlimited" : "0"}
+                  placeholder={form.is_unlimited_wholesale_stock ? "∞ Unlimited" : "0 (optional)"}
                 />
                 <label className="flex items-center gap-2 mt-2 cursor-pointer select-none">
                   <input
@@ -1040,7 +1042,7 @@ export default function ProductForm({
                   onChange={e => handleChange("restaurant_minimum_purchase", e.target.value)} placeholder="e.g., 5" />
               </div>
               <div>
-                <label className={labelCls}>Stock</label>
+                <label className={labelCls}>Stock <span className="text-slate-400 font-normal normal-case">(optional)</span></label>
                 <input
                   disabled={form.is_unlimited_restaurant_stock}
                   type="number"
@@ -1048,7 +1050,7 @@ export default function ProductForm({
                   className={`${inputCls} ${form.is_unlimited_restaurant_stock ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`}
                   value={form.is_unlimited_restaurant_stock ? "" : (form.restaurant_stock || "")}
                   onChange={e => handleChange("restaurant_stock", e.target.value)}
-                  placeholder={form.is_unlimited_restaurant_stock ? "∞ Unlimited" : "0"}
+                  placeholder={form.is_unlimited_restaurant_stock ? "∞ Unlimited" : "0 (optional)"}
                 />
                 <label className="flex items-center gap-2 mt-2 cursor-pointer select-none">
                   <input
@@ -1211,7 +1213,7 @@ export default function ProductForm({
                         </div>
                         <div>
                           <label className={labelCls}>
-                            Stock {!v.is_unlimited_stock && <span className="text-red-500">*</span>}
+                            Stock <span className="text-slate-400 font-normal normal-case">(optional)</span>
                           </label>
                           <input
                             disabled={v.is_unlimited_stock}
@@ -1220,7 +1222,7 @@ export default function ProductForm({
                             className={`${inputCls} ${v.is_unlimited_stock ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}`}
                             value={v.is_unlimited_stock ? "" : (v.stock ?? "")}
                             onChange={e => handleVariantChange(idx, "stock", e.target.value)}
-                            placeholder={v.is_unlimited_stock ? "∞ Unlimited" : "0"}
+                            placeholder={v.is_unlimited_stock ? "∞ Unlimited" : "0 (optional)"}
                           />
                           <label className="flex items-center gap-1.5 mt-1.5 cursor-pointer select-none">
                             <input

@@ -17,12 +17,21 @@ export function isInternalWholesaleOrderFn(order) {
   return false;
 }
 
+export function getInvoiceItemTotal(item) {
+  if (
+    item?.line_total_override !== null &&
+    item?.line_total_override !== undefined &&
+    item?.line_total_override !== "" &&
+    Number.isFinite(Number(item.line_total_override))
+  ) {
+    return Number(item.line_total_override);
+  }
+  return Number(item?.quantity || 0) * Number(item?.unit_price || 0);
+}
+
 export function computeInvoiceTotals(order) {
   const items = order?.items || [];
-  const itemsTotal = items.reduce(
-    (sum, item) => sum + Number(item?.quantity || 0) * Number(item?.unit_price || 0),
-    0
-  );
+  const itemsTotal = items.reduce((sum, item) => sum + getInvoiceItemTotal(item), 0);
   const rawSubtotal = Number(order?.cart_subtotal);
   const subtotal =
     order?.cart_subtotal !== null &&
@@ -31,6 +40,15 @@ export function computeInvoiceTotals(order) {
     Number.isFinite(rawSubtotal)
       ? rawSubtotal
       : itemsTotal;
+  const rawDiscount = Number(order?.promo_discount);
+  const discount =
+    order?.promo_discount !== null &&
+    order?.promo_discount !== undefined &&
+    order?.promo_discount !== "" &&
+    Number.isFinite(rawDiscount) &&
+    rawDiscount > 0
+      ? rawDiscount
+      : 0;
   const rawTotal = Number(order?.total_amount);
   const total =
     order?.total_amount !== null &&
@@ -38,9 +56,9 @@ export function computeInvoiceTotals(order) {
     order?.total_amount !== "" &&
     Number.isFinite(rawTotal)
       ? rawTotal
-      : itemsTotal;
-  const shipping = total - subtotal > 0 ? total - subtotal : 0;
-  return { items, subtotal, total, shipping };
+      : Math.max(0, itemsTotal - discount);
+  const shipping = Math.max(0, total - Math.max(0, subtotal - discount));
+  return { items, subtotal, discount, total, shipping };
 }
 
 export const DEFAULT_INVOICE_LOGO = "/el-erbol-logo.png";
@@ -92,20 +110,26 @@ export function POSInvoice({ order, items, subtotal, total, shipping, storeName,
         <div className="border-b border-dashed border-gray-300 mb-2" />
 
         <div className="text-left text-[11px]">
-          {items.map((item, i) => (
-            <div key={i} className="mb-1.5">
-              <div className="flex justify-between text-slate-900 font-semibold">
-                <span className="flex-1 truncate pr-2">{item.product_name || `#${item.product}`}</span>
+          {items.map((item, i) => {
+            const lineAmount = getInvoiceItemTotal(item);
+            return (
+              <div key={i} className="mb-1.5">
+                <div className="flex justify-between text-slate-900 font-semibold">
+                  <span className="flex-1 truncate pr-2">{item.product_name || `#${item.product}`}</span>
+                </div>
+                <div className="flex justify-between text-slate-500 text-[10px]">
+                  <span>
+                    {item.quantity} × €{Number(item.unit_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {(item.unit_name || item.size_name) && ` (${item.unit_name || item.size_name})`}
+                  </span>
+                  <span className="text-slate-900 font-bold">€{lineAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                {item.fulfillment_notes && (
+                  <p className="text-[9.5px] text-slate-500 italic truncate">{item.fulfillment_notes}</p>
+                )}
               </div>
-              <div className="flex justify-between text-slate-500 text-[10px]">
-                <span>
-                  {item.quantity} × €{Number(item.unit_price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  {(item.unit_name || item.size_name) && ` (${item.unit_name || item.size_name})`}
-                </span>
-                <span className="text-slate-900 font-bold">€{(item.quantity * Number(item.unit_price)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="border-b border-dashed border-gray-300 my-2" />
@@ -114,6 +138,11 @@ export function POSInvoice({ order, items, subtotal, total, shipping, storeName,
           <div className="flex justify-between text-slate-600">
             <span>Subtotal</span><span>€{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
+          {Number(order?.promo_discount || 0) > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <span>Discount</span><span>-€{Number(order.promo_discount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+            </div>
+          )}
           {shipping > 0 && (
             <div className="flex justify-between text-slate-600">
               <span>Shipping</span><span>€{shipping.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -278,14 +307,22 @@ export function A4Invoice({ order, items, subtotal, total, shipping, storeName, 
                 {items.length > 0 ? (
                   items.map((item, i) => {
                     const unitLabel = item.unit_name || item.size_name || "—";
-                    const lineAmount = Number(item.quantity || 0) * Number(item.unit_price || 0);
+                    const lineAmount = getInvoiceItemTotal(item);
+                    const metaBits = [
+                      item.color_name,
+                      item.box_count ? `${item.box_count} box` : null,
+                      item.total_weight ? `${item.total_weight} kg` : null,
+                      item.fulfillment_notes || null,
+                    ].filter(Boolean);
                     return (
                       <tr key={i} className="border-b border-slate-200">
                         <td className="py-3 pr-2 text-slate-500 tabular-nums">{i + 1}</td>
                         <td className="py-3 px-2 text-slate-900 font-medium">
                           {item.product_name || item.product || "Unknown Product"}
-                          {item.color_name && (
-                            <span className="block text-[11px] text-slate-500 font-normal">{item.color_name}</span>
+                          {metaBits.length > 0 && (
+                            <span className="block text-[11px] text-slate-500 font-normal">
+                              {metaBits.join(" · ")}
+                            </span>
                           )}
                         </td>
                         <td className="py-3 px-2 text-center text-slate-700 uppercase">{unitLabel}</td>
@@ -327,6 +364,12 @@ export function A4Invoice({ order, items, subtotal, total, shipping, storeName, 
                   <td className="py-1.5 text-slate-600">Subtotal (Incl. Tax)</td>
                   <td className="py-1.5 text-right text-slate-900 font-medium tabular-nums">€{fmtEur(subtotal)}</td>
                 </tr>
+                {Number(order?.promo_discount || 0) > 0 && (
+                  <tr>
+                    <td className="py-1.5 text-slate-600">Discount</td>
+                    <td className="py-1.5 text-right text-slate-900 tabular-nums">-€{fmtEur(order.promo_discount)}</td>
+                  </tr>
+                )}
                 {shipping > 0 && (
                   <tr>
                     <td className="py-1.5 text-slate-600">Shipping</td>
@@ -612,10 +655,7 @@ export function WholesaleInvoice({ order, items, total, storeName, allProducts =
         </div>
 
         {(() => {
-          const itemsSum = items.reduce(
-            (sum, it) => sum + Number(it?.quantity || 0) * Number(it?.unit_price || 0),
-            0
-          );
+          const itemsSum = items.reduce((sum, it) => sum + getInvoiceItemTotal(it), 0);
           const hasOrderTotal =
             order?.total_amount !== null &&
             order?.total_amount !== undefined &&

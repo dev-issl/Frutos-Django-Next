@@ -107,14 +107,14 @@ export default function AdminDayOffRequestsTab() {
       <Modal open={!!viewRequest} onClose={() => setViewRequest(null)} title="Review Leave Request" maxWidth="max-w-2xl">
         {viewRequest && (
           <div className="flex flex-col">
-            <div className="p-8 bg-slate-50 border-b border-slate-100">
-              <div className="bg-white p-8 rounded-lg shadow-sm border border-slate-200 font-serif text-slate-700 leading-relaxed text-sm">
-                <div className="flex justify-between items-start mb-6">
+            <div className="p-3 sm:p-8 bg-slate-50 border-b border-slate-100">
+              <div className="bg-white p-4 sm:p-8 rounded-lg shadow-sm border border-slate-200 font-serif text-slate-700 leading-relaxed text-sm">
+                <div className="flex flex-col sm:flex-row justify-between items-start gap-3 mb-5 sm:mb-6">
                   <div>
                     <p className="font-bold text-slate-800">{viewRequest.staff_name || `Staff Member`}</p>
                     <p className="text-slate-500">{viewRequest.staff_role || 'Employee'}</p>
                   </div>
-                  <div className="text-right">
+                  <div className="sm:text-right">
                     <p className="font-bold text-slate-800">Date: {new Date(viewRequest.created_at).toLocaleDateString()}</p>
                     <div className="mt-2">{getStatusBadge(viewRequest.status)}</div>
                   </div>

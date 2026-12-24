@@ -946,7 +946,7 @@ function OfferForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
         <button
           type="submit"
           disabled={submitting}
-          className="px-8 py-3 text-sm font-black tracking-wide bg-[#00694C] text-white rounded-xl hover:bg-[#085041] disabled:opacity-50 transition-colors shadow-md hover:shadow-lg w-full sm:w-auto cursor-pointer"
+          className="px-6 sm:px-8 py-2.5 sm:py-3 text-sm font-black tracking-wide bg-[#00694C] text-white rounded-xl hover:bg-[#085041] disabled:opacity-50 transition-colors shadow-md hover:shadow-lg w-full sm:w-auto cursor-pointer"
         >
           {submitting ? "SAVING..." : submitLabel.toUpperCase()}
         </button>

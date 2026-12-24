@@ -397,7 +397,7 @@ export default function ProductsPage() {
         loading={loading} searchable
         onRowClick={(row) => openProductDrawer(row)}
         extraFilters={
-          <div className="flex gap-2 items-center">
+          <div className="flex flex-wrap gap-2 items-center w-full sm:w-auto">
             <CategoryFilter 
               categories={categories}
               selectedCategory={params.category}

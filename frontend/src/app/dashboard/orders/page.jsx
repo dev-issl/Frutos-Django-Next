@@ -361,24 +361,24 @@ export default function OrdersPage() {
       title={isCreating ? "Create Manual Order" : "Orders"}
       description={isCreating ? "Manually add a new customer order" : "Manage customer orders"}
       actions={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end">
           {!isCreating && error && (
-            <button onClick={() => mutate()} className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-red-200 text-red-600 rounded-md hover:bg-red-50 transition-colors">
+            <button onClick={() => mutate()} className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm border border-red-200 text-red-600 rounded-md hover:bg-red-50 transition-colors">
               <RefreshCw className="w-3.5 h-3.5" /> Retry
             </button>
           )}
           {!isCreating && selectedOrders.length > 0 && (
             <button
               onClick={() => setShowBulkDeleteConfirm(true)}
-              className="cursor-pointer flex items-center gap-2 px-4 py-2 text-sm font-bold bg-red-50 border border-red-200 text-red-600 rounded-lg hover:bg-red-100 hover:border-red-300 transition-colors shadow-sm"
+              className="cursor-pointer flex items-center gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold bg-red-50 border border-red-200 text-red-600 rounded-lg hover:bg-red-100 hover:border-red-300 transition-colors shadow-sm"
             >
-              <Trash2 className="w-4 h-4" /> Delete Selected ({selectedOrders.length})
+              <Trash2 className="w-4 h-4" /> Delete ({selectedOrders.length})
             </button>
           )}
           {!isCreating && (
             <Link
               href="/dashboard/orders/daily-invoice"
-              className="cursor-pointer flex items-center gap-2 px-4 py-2 text-sm font-bold bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm no-underline"
+              className="cursor-pointer flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm no-underline whitespace-nowrap"
             >
               <FileText className="w-4 h-4 text-[#00694C]" /> Daily Invoice
             </Link>
@@ -386,7 +386,7 @@ export default function OrdersPage() {
           {!isCreating && (
             <button
               onClick={() => setShowReport(true)}
-              className="cursor-pointer flex items-center gap-2 px-4 py-2 text-sm font-bold bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-100 hover:border-emerald-200 hover:shadow-md transition-all shadow-sm group"
+              className="cursor-pointer flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-lg hover:bg-emerald-100 hover:border-emerald-200 hover:shadow-md transition-all shadow-sm group whitespace-nowrap"
             >
               <BarChart2 className="w-4 h-4 text-emerald-600 group-hover:scale-110 transition-transform" /> View Report
             </button>
@@ -394,7 +394,7 @@ export default function OrdersPage() {
           {!isCreating && (
             <button
               onClick={() => setIsCreating(true)}
-              className="cursor-pointer flex items-center gap-2 px-4 py-2 text-sm font-bold bg-[#00694C] text-white rounded-lg hover:bg-[#085041] transition-colors shadow-sm"
+              className="cursor-pointer flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold bg-[#00694C] text-white rounded-lg hover:bg-[#085041] transition-colors shadow-sm whitespace-nowrap"
             >
               <Plus className="w-4 h-4" /> Create Order
             </button>
@@ -509,9 +509,9 @@ export default function OrdersPage() {
 
             {/* Groups inline */}
             {FILTER_GROUPS.map((group) => (
-              <div key={group.groupKey} className="flex items-center gap-1.5">
+              <div key={group.groupKey} className="flex flex-wrap items-center gap-1.5">
                 {/* Separator before each group */}
-                <span className="w-px h-4 bg-slate-200 mx-0.5 shrink-0" />
+                <span className="hidden sm:inline-block w-px h-4 bg-slate-200 mx-0.5 shrink-0" />
 
                 {group.filters.map(f => {
                   const isActive = activeFilters.includes(f.value);

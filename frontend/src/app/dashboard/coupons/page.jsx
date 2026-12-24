@@ -182,7 +182,7 @@ function FreeShippingForm({ initial = {}, onSubmit, submitLabel = "Save" }) {
         </div>
       </div>
       <div className="flex justify-end pt-2">
-        <button style={{cursor: 'pointer'}} type="submit" disabled={submitting} className="px-8 py-3 text-sm font-black tracking-wide bg-[#00694C] text-white rounded-xl hover:bg-[#085041] disabled:opacity-50 transition-colors shadow-md hover:shadow-lg w-full sm:w-auto">
+        <button style={{cursor: 'pointer'}} type="submit" disabled={submitting} className="px-6 sm:px-8 py-2.5 sm:py-3 text-sm font-black tracking-wide bg-[#00694C] text-white rounded-xl hover:bg-[#085041] disabled:opacity-50 transition-colors shadow-md hover:shadow-lg w-full sm:w-auto">
           {submitting ? "SAVING..." : submitLabel.toUpperCase()}
         </button>
       </div>

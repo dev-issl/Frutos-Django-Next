@@ -105,10 +105,19 @@ const navGroups = [
   },
 ];
 
-export default function Sidebar({ collapsed, onToggle }) {
+export default function Sidebar({ collapsed, onToggle, mobileOpen: controlledMobileOpen, onMobileClose }) {
   const pathname = usePathname();
   const { user, logout } = useDashboardAuth();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [internalMobileOpen, setInternalMobileOpen] = useState(false);
+  const isControlled = typeof controlledMobileOpen === "boolean";
+  const mobileOpen = isControlled ? controlledMobileOpen : internalMobileOpen;
+  const setMobileOpen = (val) => {
+    if (isControlled) {
+      if (!val) onMobileClose?.();
+    } else {
+      setInternalMobileOpen(val);
+    }
+  };
   const [badges, setBadges] = useState({ openTickets: 0 });
 
   useEffect(() => {
@@ -250,26 +259,30 @@ export default function Sidebar({ collapsed, onToggle }) {
 
   return (
     <>
-      {/* Mobile toggle */}
-      <button
-        onClick={() => setMobileOpen(true)}
-        className="md:hidden fixed top-3 left-3 z-50 p-1.5 rounded-lg bg-white border border-slate-200 shadow-sm"
-      >
-        <Menu className="w-5 h-5 text-slate-700" />
-      </button>
+      {/* Fallback mobile toggle only if not controlled by Header */}
+      {!isControlled && (
+        <button
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open menu"
+          className="md:hidden fixed top-3 left-3 z-40 p-1.5 rounded-lg bg-white border border-slate-200 shadow-sm cursor-pointer"
+        >
+          <Menu className="w-5 h-5 text-slate-700" />
+        </button>
+      )}
 
       {/* Mobile overlay */}
-      <div 
-        className={`md:hidden fixed inset-0 z-50 transition-opacity duration-700 ease-in-out ${mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`} 
+      <div
+        className={`md:hidden fixed inset-0 z-50 transition-opacity duration-300 ease-in-out ${mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
       >
         <div
-          className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+          className="absolute inset-0 bg-slate-900/45 backdrop-blur-[2px]"
           onClick={() => setMobileOpen(false)}
         />
-        <aside className={`relative w-56 h-full bg-white border-r border-slate-100 shadow-xl transform transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <aside className={`relative w-[260px] max-w-[82vw] h-full bg-white border-r border-slate-100 shadow-2xl transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}`}>
           <button
             onClick={() => setMobileOpen(false)}
-            className="absolute top-4 right-4 p-1.5 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700 transition-colors shadow-sm z-50 cursor-pointer"
+            aria-label="Close menu"
+            className="absolute top-3.5 right-3 p-1.5 rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700 transition-colors z-50 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

@@ -291,7 +291,7 @@ export default function WholesaleDashboardPage() {
           {activeTab === 'hero' && (
              <div className="max-w-3xl bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
                 <div className="space-y-5">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Headline</label>
                       <input 
@@ -332,7 +332,7 @@ export default function WholesaleDashboardPage() {
 
                   <hr className="my-6 border-slate-100" />
                   <h4 className="text-sm font-semibold text-slate-800 mb-4">Floating Image Badges</h4>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Top-right Badge Stat</label>
                       <input 

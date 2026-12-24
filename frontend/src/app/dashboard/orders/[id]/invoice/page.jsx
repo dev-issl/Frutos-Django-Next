@@ -1,18 +1,21 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Printer, Download, ArrowLeft, Loader2, FileText, Receipt, ChevronDown, Table, Code, FileSpreadsheet } from "lucide-react";
+import { Printer, Download, ArrowLeft, Loader2, FileText, Receipt, ChevronDown, Table, FileSpreadsheet, Pencil } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import useSWR, { useSWRConfig } from "swr";
 import { ordersService, siteSettingsService, productsService } from "@/app/dashboard/_lib/services";
+import { fetchAdminProfile } from "@/app/dashboard/_lib/auth";
 import api from "@/app/dashboard/_lib/api";
 import {
   POSInvoice,
   A4Invoice,
   WholesaleInvoice,
   DEFAULT_INVOICE_LOGO,
+  computeInvoiceTotals,
 } from "../../_components/InvoiceLayouts";
+import InvoiceEditorPanel, { buildInitialDraft, applyDraftToOrder } from "../../_components/InvoiceEditorPanel";
 
 /* ─── Main Invoice Page ─── */
 
@@ -25,7 +28,20 @@ export default function InvoicePage() {
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [showLivePreview, setShowLivePreview] = useState(true);
+  const [draft, setDraft] = useState(null);
   const autoPrintedRef = useRef(false);
+  const autoEditOpenedRef = useRef(false);
+
+  const { data: meData } = useSWR("current-user-profile-invoice", fetchAdminProfile, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
+  const currentUser = meData?.user || meData || null;
+  const currentRole = String(currentUser?.user_type || currentUser?.userType || "").toUpperCase();
+  const isAdminUser = Boolean(currentUser?.is_superuser || currentRole === "ADMIN");
+  const staffProfile = currentUser?.staff_profile || null;
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -99,6 +115,34 @@ export default function InvoicePage() {
       return () => clearTimeout(timer);
     }
   }, [order, isLoading, handlePrint]);
+
+  const canEditInvoice = Boolean(
+    order && (
+      isAdminUser ||
+      (
+        currentRole === "STAFF" &&
+        String(order.status || "").toUpperCase() === "PENDING" &&
+        (staffProfile?.can_update_orders || staffProfile?.can_edit_wholesale_order_details)
+      )
+    )
+  );
+  const canChangeStatus = Boolean(
+    isAdminUser || (currentRole === "STAFF" && staffProfile?.can_change_order_status)
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !order || isLoading || autoEditOpenedRef.current || !canEditInvoice) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("edit") === "1") {
+      autoEditOpenedRef.current = true;
+      const timer = setTimeout(() => {
+        setDraft(buildInitialDraft(order));
+        setEditMode(true);
+        setShowLivePreview(true);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [order, isLoading, canEditInvoice]);
 
   const isInternalWholesaleOrder = Boolean(
     order && (() => {
@@ -390,28 +434,27 @@ export default function InvoicePage() {
     );
   }
 
-  const items = order.items || [];
-  const itemsTotal = items.reduce(
-    (sum, item) => sum + Number(item?.quantity || 0) * Number(item?.unit_price || 0),
-    0
-  );
-  const rawSubtotal = Number(order.cart_subtotal);
-  const subtotal =
-    order.cart_subtotal !== null &&
-    order.cart_subtotal !== undefined &&
-    order.cart_subtotal !== "" &&
-    Number.isFinite(rawSubtotal)
-      ? rawSubtotal
-      : itemsTotal;
-  const rawTotal = Number(order.total_amount);
-  const total =
-    order.total_amount !== null &&
-    order.total_amount !== undefined &&
-    order.total_amount !== "" &&
-    Number.isFinite(rawTotal)
-      ? rawTotal
-      : itemsTotal;
-  const shipping = total - subtotal > 0 ? total - subtotal : 0;
+  const handleOpenEdit = () => {
+    if (!order) return;
+    setDraft(buildInitialDraft(order));
+    setEditMode(true);
+    setShowLivePreview(true);
+  };
+
+  const handleCancelEdit = () => {
+    setEditMode(false);
+    setDraft(null);
+  };
+
+  const handleSavedEdit = (updatedOrder) => {
+    mutateOrder(updatedOrder, false);
+    globalMutate(["admin-orders-list"]);
+    setEditMode(false);
+    setDraft(null);
+  };
+
+  const displayOrder = editMode && draft ? applyDraftToOrder(order, draft) : order;
+  const { items, subtotal, total, shipping } = computeInvoiceTotals(displayOrder);
 
   return (
     <div className="p-3 sm:p-5 lg:p-6 w-full min-w-0">
@@ -437,6 +480,15 @@ export default function InvoicePage() {
                 <Receipt className="w-3.5 h-3.5" /> POS
               </button>
             </div>
+          )}
+          {canEditInvoice && !editMode && (
+            <button
+              type="button"
+              onClick={handleOpenEdit}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 transition-colors cursor-pointer shadow-xs"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[#00694C]" /> Edit Invoice
+            </button>
           )}
           <button
             onClick={handlePrint}
@@ -510,16 +562,32 @@ export default function InvoicePage() {
         }
       `}</style>
 
+      {/* Inline Invoice Editor (when Edit Invoice is active) */}
+      {editMode && draft && (
+        <InvoiceEditorPanel
+          order={order}
+          canChangeStatus={canChangeStatus}
+          draft={draft}
+          onDraftChange={setDraft}
+          onCancel={handleCancelEdit}
+          onSaved={handleSavedEdit}
+          showLivePreview={showLivePreview}
+          onTogglePreview={() => setShowLivePreview((v) => !v)}
+        />
+      )}
+
       {/* Invoice Content */}
-      <div id="invoice-print-area" className="w-full">
-        {isInternalWholesaleOrder ? (
-          <WholesaleInvoice order={order} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} allProducts={allProducts} />
-        ) : invoiceType === "pos" ? (
-          <POSInvoice order={order} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} />
-        ) : (
-          <A4Invoice order={order} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} />
-        )}
-      </div>
+      {(!editMode || showLivePreview) && (
+        <div id="invoice-print-area" className="w-full">
+          {isInternalWholesaleOrder ? (
+            <WholesaleInvoice order={displayOrder} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} allProducts={allProducts} />
+          ) : invoiceType === "pos" ? (
+            <POSInvoice order={displayOrder} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} />
+          ) : (
+            <A4Invoice order={displayOrder} items={items} subtotal={subtotal} total={total} shipping={shipping} storeName={storeName} logoUrl={logoUrl} contactEmail={contactEmail} contactPhone={contactPhone} contactAddress={contactAddress} />
+          )}
+        </div>
+      )}
     </div>
   );
 }

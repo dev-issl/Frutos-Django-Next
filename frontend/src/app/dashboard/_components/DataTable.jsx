@@ -118,10 +118,10 @@ export default function DataTable({
   };
 
   return (
-    <div className="bg-white border border-slate-100 rounded-xl shadow-sm">
+    <div className="bg-white border border-slate-100 rounded-xl shadow-sm w-full min-w-0">
       {/* Search & Filters */}
       {(searchable || extraFilters) && (
-        <div className="p-3 sm:p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row gap-3 sm:gap-4 items-stretch sm:items-center rounded-t-xl z-20 relative">
+        <div className="p-3 sm:p-4 border-b border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:flex-wrap gap-2.5 sm:gap-3 items-stretch sm:items-center rounded-t-xl z-20 relative min-w-0">
           {searchable && (
             <div className="relative w-full sm:max-w-xs flex-none">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -135,15 +135,15 @@ export default function DataTable({
             </div>
           )}
           {extraFilters && (
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="w-full sm:w-auto">{extraFilters}</div>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+              <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">{extraFilters}</div>
             </div>
           )}
         </div>
       )}
 
       {/* Table */}
-      <div className="overflow-x-auto relative">
+      <div className="overflow-x-auto w-full relative" style={{ WebkitOverflowScrolling: "touch" }}>
         {loading && (
           <div className="absolute inset-0 bg-white/80 z-10 flex items-center justify-center">
             <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
@@ -156,7 +156,7 @@ export default function DataTable({
                 <th
                   key={col.key}
                   onClick={() => col.sortable !== false && handleSort(col.key)}
-                  className={`px-5 py-3.5 text-xs font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap ${col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left'} ${
+                  className={`px-3 sm:px-5 py-3 sm:py-3.5 text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap ${col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left'} ${
                     col.sortable !== false ? "cursor-pointer select-none hover:text-slate-700" : ""
                   }`}
                 >
@@ -167,7 +167,7 @@ export default function DataTable({
                 </th>
               ))}
               {actions && (
-                <th className="px-5 py-3.5 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">
+                <th className="px-3 sm:px-5 py-3 sm:py-3.5 text-center text-[11px] sm:text-xs font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
                   Actions
                 </th>
               )}
@@ -176,7 +176,7 @@ export default function DataTable({
           <tbody className="divide-y divide-slate-100">
             {paginated.length === 0 ? (
               <tr>
-                <td colSpan={columns.length + (actions ? 1 : 0)} className="px-5 py-10 text-center text-sm font-medium text-slate-400">
+                <td colSpan={columns.length + (actions ? 1 : 0)} className="px-4 py-10 text-center text-sm font-medium text-slate-400">
                   No results found
                 </td>
               </tr>
@@ -190,7 +190,7 @@ export default function DataTable({
                   }`}
                 >
                   {columns.map((col) => (
-                    <td key={col.key} className={`px-5 py-3.5 whitespace-nowrap text-slate-700 ${col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left'}`}>
+                    <td key={col.key} className={`px-3 sm:px-5 py-2.5 sm:py-3.5 whitespace-nowrap text-slate-700 ${col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left'}`}>
                       {col.render ? col.render(row[col.key], row) : (
                         col.type === "status" ? (
                           <span className={`inline-flex px-2.5 py-1 text-xs font-semibold rounded-full ${statusColors[row[col.key]] || "bg-slate-100 text-slate-600"}`}>
@@ -205,7 +205,7 @@ export default function DataTable({
                     </td>
                   ))}
                   {actions && (
-                    <td className="px-5 py-3.5 text-center">
+                    <td className="px-3 sm:px-5 py-2.5 sm:py-3.5 text-center whitespace-nowrap">
                       {actions(row)}
                     </td>
                   )}
@@ -217,7 +217,7 @@ export default function DataTable({
       </div>
 
       {/* Pagination */}
-      <div className="flex items-center justify-between px-5 py-3.5 border-t border-slate-100 bg-slate-50/50 text-sm text-slate-500 rounded-b-xl">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-2 px-3 sm:px-5 py-3 border-t border-slate-100 bg-slate-50/50 text-sm text-slate-500 rounded-b-xl">
         <span className="text-xs font-medium">
           {total === 0 ? "0 results" : `${(activePage - 1) * pageSize + 1}–${Math.min(activePage * pageSize, total)} of ${total}`}
         </span>

@@ -3,7 +3,8 @@
 import { useState, useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { X, Printer, FileText, Receipt, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { X, Printer, FileText, Receipt, Loader2, Pencil } from "lucide-react";
 import { siteSettingsService, productsService } from "@/app/dashboard/_lib/services";
 import api from "@/app/dashboard/_lib/api";
 import {
@@ -179,6 +180,14 @@ export default function OrderPrintModal({ order, onClose, onStatusChanged }) {
                 </button>
               </div>
             )}
+
+            <Link
+              href={`/dashboard/orders/${encodeURIComponent(activeOrder.order_number)}/invoice?edit=1`}
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 transition-colors no-underline"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[#00694C]" /> Edit
+            </Link>
 
             <button
               type="button"

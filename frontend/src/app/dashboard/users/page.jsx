@@ -331,7 +331,7 @@ export default function UsersPage() {
           fd.delete('last_name');
           handleCreate(fd); 
         }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">First Name *</label><input required name="first_name" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="John" /></div>
             <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Last Name *</label><input required name="last_name" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="Doe" /></div>
             <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Email *</label><input required name="email" type="email" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="user@example.com" /></div>
@@ -356,7 +356,7 @@ export default function UsersPage() {
             </div>
           </div>
           {(createUserType === 'WHOLESALER' || createUserType === 'RESTAURANT') && (
-            <div className="grid grid-cols-2 gap-4 mt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
               <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Business Name *</label><input required name="business_name" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="El Arbol S.L." /></div>
               <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">CIF *</label><input required name="trade_license_number" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="e.g. B12345678" /></div>
               <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Contact Phone</label><input name="phone" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="+34 600 000 000" /></div>
@@ -382,7 +382,7 @@ export default function UsersPage() {
                   <option value="7000_plus">€7,000+</option>
                 </select>
               </div>
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Wholesale ID (Optional)</label>
                 <input name="wholesale_id" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-mono uppercase focus:ring-2 focus:ring-[#00694C]/40 outline-none" placeholder="e.g. WHL-1004 (or leave blank to create in Edit)" />
               </div>
@@ -408,7 +408,7 @@ export default function UsersPage() {
             }
             handleEdit(vals); 
           }} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">First Name *</label><input required name="first_name" defaultValue={editItem.name?.split(' ')[0] || ''} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" /></div>
               <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Last Name *</label><input required name="last_name" defaultValue={editItem.name?.split(' ').slice(1).join(' ') || ''} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-[#00694C]/40 outline-none" /></div>
               <div>
@@ -558,7 +558,7 @@ export default function UsersPage() {
             {/* Dedicated Wholesale ID Banner (Highlight for admin to share with user) */}
             {WHOLESALE_TYPES.includes(viewItem.user_type) && (
               viewItem.wholesale_id ? (
-                <div className="mb-3 bg-gradient-to-r from-emerald-50/90 via-emerald-50/60 to-teal-50/40 border border-emerald-200/90 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-xs">
+                <div className="mb-3 bg-gradient-to-r from-emerald-50/90 via-emerald-50/60 to-teal-50/40 border border-emerald-200/90 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
                   <div className="min-w-0">
                     <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#00694C] block">
                       Wholesale ID (Login Credential)
@@ -598,7 +598,7 @@ export default function UsersPage() {
                   </button>
                 </div>
               ) : (
-                <div className="mb-3 bg-amber-50/80 border border-amber-200/90 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-xs">
+                <div className="mb-3 bg-amber-50/80 border border-amber-200/90 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
                   <div className="min-w-0">
                     <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-800 block">
                       Wholesale ID (Not Created Yet)

@@ -1058,6 +1058,406 @@ class OrderViewSet(viewsets.ModelViewSet):
         ).get(pk=order.pk)
         return Response(OrderReadSerializer(order, context={'request': request}).data, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=['post'], url_path='edit-invoice', permission_classes=[permissions.IsAuthenticated])
+    def edit_invoice(self, request, order_number=None):
+        """
+        Professional invoice editor endpoint for ANY order (Customer, Guest, Internal or
+        External Wholesale) used directly on the Invoice Preview page.
+        - Admin: can edit any order invoice anytime (any status).
+        - Staff: allowed only while order is PENDING and with `can_update_orders` or
+          `can_edit_wholesale_order_details` permission (status changes additionally
+          require `can_change_order_status`).
+        Every change is recorded in immutable OrderAuditLog + OrderUpdate timeline.
+        """
+        from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
+        from django.db import transaction
+        from products.models import Product
+
+        user = request.user
+        is_admin = self._is_order_admin(user)
+        user_type = str(getattr(user, 'user_type', '') or '').upper()
+        staff_profile = None
+        if not is_admin and user.is_authenticated and user_type == 'STAFF':
+            try:
+                staff_profile = user.staff_profile
+            except Exception:
+                staff_profile = None
+
+        can_staff_edit = bool(
+            staff_profile
+            and (staff_profile.can_update_orders or staff_profile.can_edit_wholesale_order_details)
+        )
+        if not (is_admin or can_staff_edit):
+            return Response(
+                {'detail': 'You do not have permission to edit order invoices.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        data = request.data or {}
+        raw_items = data.get('items')
+        reason = str(data.get('reason') or '').strip()
+
+        def parse_dec(val, field_name, allow_none=True, min_val=None, quant='0.01'):
+            if val is None or str(val).strip() == '':
+                if allow_none:
+                    return None
+                raise serializers.ValidationError(f"{field_name} is required.")
+            try:
+                d = Decimal(str(val).strip())
+            except (InvalidOperation, ValueError):
+                raise serializers.ValidationError(f"Invalid number for {field_name}.")
+            if min_val is not None and d < Decimal(str(min_val)):
+                raise serializers.ValidationError(f"{field_name} cannot be less than {min_val}.")
+            return d.quantize(Decimal(quant), rounding=ROUND_HALF_UP)
+
+        def fmt_diff_val(v):
+            if v is None or v == '':
+                return '—'
+            return str(v)
+
+        actor_name = getattr(user, 'name', '') or getattr(user, 'email', '') or 'Admin'
+        actor_email = getattr(user, 'email', '')
+        actor_role = 'ADMIN' if is_admin else 'STAFF'
+        ip_address = (
+            request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+            or request.META.get('REMOTE_ADDR', '')
+        )[:64]
+
+        valid_statuses = {c[0] for c in Order.OrderStatus.choices}
+        valid_pay_statuses = {c[0] for c in Order.PaymentStatus.choices}
+
+        try:
+            with transaction.atomic():
+                order = Order.objects.select_for_update().select_related(
+                    'user', 'wholesale_user', 'payment', 'fulfillment_store'
+                ).filter(order_number=order_number).first()
+                if not order:
+                    return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+                if not is_admin and str(order.status or '').upper() != 'PENDING':
+                    return Response(
+                        {
+                            'detail': (
+                                f'Staff cannot edit an invoice when order status is {order.status}. '
+                                'Editing by staff is only allowed while the order is Pending.'
+                            )
+                        },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+
+                audit_entries = []
+                order_update_fields = []
+                meta_diffs = []
+                status_changed_diff = None
+
+                # ── 1. Customer / Invoice Header / Payment Fields ─────────
+                text_fields = [
+                    ('customer_name', 'Customer Name', 100),
+                    ('customer_email', 'Customer Email', 254),
+                    ('customer_phone', 'Customer Phone', 50),
+                    ('street_address', 'Street Address', 255),
+                    ('city', 'City', 100),
+                    ('postcode', 'Postcode', 20),
+                    ('payment_method', 'Payment Method', 50),
+                    ('tracking_number', 'Tracking No.', 100),
+                    ('delivery_date', 'Delivery Date', 50),
+                    ('delivery_slot_label', 'Delivery Slot', 100),
+                ]
+                for field, label, max_len in text_fields:
+                    if field in data:
+                        raw_val = '' if data.get(field) is None else str(data.get(field)).strip()[:max_len]
+                        old_val = '' if getattr(order, field) is None else str(getattr(order, field)).strip()
+                        if raw_val != old_val:
+                            if field in ('customer_name', 'customer_email') and not raw_val:
+                                raise serializers.ValidationError(f"{label} cannot be empty.")
+                            setattr(order, field, raw_val if field != 'tracking_number' else (raw_val or None))
+                            order_update_fields.append(field)
+                            meta_diffs.append({
+                                'field': field,
+                                'label': label,
+                                'old': fmt_diff_val(old_val),
+                                'new': fmt_diff_val(raw_val),
+                            })
+
+                if 'payment_status' in data and data.get('payment_status') is not None:
+                    new_ps = str(data.get('payment_status')).strip().upper()
+                    if new_ps and new_ps not in valid_pay_statuses:
+                        raise serializers.ValidationError(f"Invalid payment status: {new_ps}")
+                    if new_ps and new_ps != str(order.payment_status or '').upper():
+                        old_ps = order.payment_status
+                        order.payment_status = new_ps
+                        order_update_fields.append('payment_status')
+                        meta_diffs.append({
+                            'field': 'payment_status',
+                            'label': 'Payment Status',
+                            'old': fmt_diff_val(old_ps),
+                            'new': fmt_diff_val(new_ps),
+                        })
+
+                if 'status' in data and data.get('status') is not None:
+                    new_st = str(data.get('status')).strip().upper()
+                    if new_st and new_st not in valid_statuses:
+                        raise serializers.ValidationError(f"Invalid order status: {new_st}")
+                    if new_st and new_st != str(order.status or '').upper():
+                        if not is_admin and not (staff_profile and staff_profile.can_change_order_status):
+                            return Response(
+                                {'detail': 'You do not have permission to change order status.'},
+                                status=status.HTTP_403_FORBIDDEN,
+                            )
+                        old_st = order.status
+                        order.status = new_st
+                        order_update_fields.append('status')
+                        status_changed_diff = {
+                            'field': 'status',
+                            'label': 'Order Status',
+                            'old': fmt_diff_val(old_st),
+                            'new': fmt_diff_val(new_st),
+                        }
+
+                # ── 2. Totals & Existing Delivery Fee Baseline ────────────
+                old_subtotal = Decimal(str(order.cart_subtotal or '0.00'))
+                old_total = Decimal(str(order.total_amount or '0.00'))
+                old_promo = Decimal(str(order.promo_discount or '0.00'))
+                existing_shipping = max(Decimal('0.00'), old_total - max(Decimal('0.00'), old_subtotal - old_promo))
+
+                new_subtotal = old_subtotal
+                new_promo = old_promo
+                new_shipping = existing_shipping
+
+                if 'promo_discount' in data:
+                    parsed_promo = parse_dec(data.get('promo_discount'), 'Discount', allow_none=True, min_val=0, quant='0.01')
+                    new_promo = parsed_promo if parsed_promo is not None else Decimal('0.00')
+
+                if 'shipping_cost' in data:
+                    parsed_ship = parse_dec(data.get('shipping_cost'), 'Shipping', allow_none=True, min_val=0, quant='0.01')
+                    new_shipping = parsed_ship if parsed_ship is not None else Decimal('0.00')
+
+                # ── 3. Line Items (if provided) ───────────────────────────
+                if raw_items is not None:
+                    if not isinstance(raw_items, list) or len(raw_items) == 0:
+                        raise serializers.ValidationError("Invoice must contain at least one item.")
+
+                    existing_map = {
+                        it.id: it
+                        for it in order.items.select_related('product', 'leftover_pack').all()
+                    }
+                    seen_existing_ids = set()
+                    new_subtotal = Decimal('0.00')
+
+                    for raw in raw_items:
+                        if not isinstance(raw, dict):
+                            raise serializers.ValidationError("Invalid item payload.")
+
+                        item_id = raw.get('id')
+                        try:
+                            qty = int(raw.get('quantity', 0))
+                        except (TypeError, ValueError):
+                            raise serializers.ValidationError("Quantity must be a whole number.")
+                        if qty < 1:
+                            raise serializers.ValidationError("Quantity must be at least 1.")
+
+                        unit_name = str(raw.get('unit_name') or '').strip()[:120]
+                        box_count = parse_dec(raw.get('box_count'), 'Boxes', allow_none=True, min_val=0, quant='0.01')
+                        weight = parse_dec(raw.get('weight'), 'Weight', allow_none=True, min_val=0, quant='0.001')
+                        raw_total_weight = parse_dec(raw.get('total_weight'), 'Total Weight', allow_none=True, min_val=0, quant='0.001')
+                        if raw_total_weight is not None:
+                            total_weight = raw_total_weight
+                        elif box_count is not None and weight is not None:
+                            total_weight = (box_count * weight).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+                        else:
+                            total_weight = None
+
+                        unit_price = parse_dec(raw.get('unit_price'), 'Unit Price', allow_none=False, min_val=0, quant='0.01')
+                        line_total_override = parse_dec(raw.get('line_total_override'), 'Line Total', allow_none=True, min_val=0, quant='0.01')
+                        effective_line_total = (
+                            line_total_override
+                            if line_total_override is not None
+                            else (Decimal(qty) * unit_price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                        )
+                        fulfillment_notes = str(raw.get('fulfillment_notes') or '').strip()[:255]
+
+                        if item_id and str(item_id).isdigit() and int(item_id) in existing_map:
+                            it = existing_map[int(item_id)]
+                            seen_existing_ids.add(it.id)
+                            prod_name = it.product.name if it.product else (it.leftover_pack.name if it.leftover_pack else f"Item #{it.id}")
+                            old_lt = (
+                                it.line_total_override
+                                if it.line_total_override is not None
+                                else (Decimal(it.quantity) * Decimal(str(it.unit_price))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                            )
+
+                            diffs = []
+                            def compare(field, label, old_v, new_v):
+                                if fmt_diff_val(old_v) != fmt_diff_val(new_v):
+                                    diffs.append({'field': field, 'label': label, 'old': fmt_diff_val(old_v), 'new': fmt_diff_val(new_v)})
+
+                            compare('unit_name', 'Unit', it.unit_name, unit_name)
+                            compare('quantity', 'Quantity', it.quantity, qty)
+                            compare('box_count', 'Boxes', it.box_count, box_count)
+                            compare('weight', 'Weight (kg)', it.weight, weight)
+                            compare('total_weight', 'Total Weight (kg)', it.total_weight, total_weight)
+                            compare('unit_price', 'Unit Price (€)', Decimal(str(it.unit_price)).quantize(Decimal('0.01')), unit_price)
+                            compare('line_total', 'Line Total (€)', old_lt, effective_line_total)
+                            compare('fulfillment_notes', 'Note', it.fulfillment_notes, fulfillment_notes)
+
+                            if diffs:
+                                it.unit_name = unit_name
+                                it.quantity = qty
+                                it.box_count = box_count
+                                it.weight = weight
+                                it.total_weight = total_weight
+                                it.unit_price = unit_price
+                                it.line_total_override = line_total_override
+                                it.fulfillment_notes = fulfillment_notes
+                                it.save(update_fields=[
+                                    'unit_name', 'quantity', 'box_count', 'weight', 'total_weight',
+                                    'unit_price', 'line_total_override', 'fulfillment_notes',
+                                ])
+                                audit_entries.append({
+                                    'action': OrderAuditLog.ActionType.WHOLESALE_FULFILLMENT_EDIT,
+                                    'order_item_id': it.id,
+                                    'product_name': prod_name,
+                                    'changes': diffs,
+                                    'summary': f"Invoice item {prod_name}: " + '; '.join(f"{d['label']} {d['old']} → {d['new']}" for d in diffs),
+                                })
+                        else:
+                            product_id = raw.get('product')
+                            if not product_id:
+                                raise serializers.ValidationError("New invoice item requires a product.")
+                            prod = Product.objects.filter(id=product_id).first()
+                            if not prod:
+                                raise serializers.ValidationError(f"Product '{product_id}' not found.")
+
+                            new_it = OrderItem.objects.create(
+                                order=order,
+                                product=prod,
+                                quantity=qty,
+                                unit_price=unit_price,
+                                unit_name=unit_name or (prod.wholesale_unit or prod.unit or ''),
+                                base_unit_name=prod.wholesale_unit or prod.unit or '',
+                                box_count=box_count,
+                                weight=weight,
+                                total_weight=total_weight,
+                                line_total_override=line_total_override,
+                                fulfillment_notes=fulfillment_notes,
+                            )
+                            audit_entries.append({
+                                'action': OrderAuditLog.ActionType.ITEM_ADDED,
+                                'order_item_id': new_it.id,
+                                'product_name': prod.name,
+                                'changes': [
+                                    {'field': 'quantity', 'label': 'Quantity', 'old': '—', 'new': str(qty)},
+                                    {'field': 'unit_name', 'label': 'Unit', 'old': '—', 'new': fmt_diff_val(new_it.unit_name)},
+                                    {'field': 'unit_price', 'label': 'Unit Price (€)', 'old': '—', 'new': str(unit_price)},
+                                    {'field': 'line_total', 'label': 'Line Total (€)', 'old': '—', 'new': str(effective_line_total)},
+                                ],
+                                'summary': f"Added {prod.name} to invoice ({qty} {new_it.unit_name}, €{effective_line_total})",
+                            })
+
+                        new_subtotal += effective_line_total
+
+                    for old_id, old_it in existing_map.items():
+                        if old_id not in seen_existing_ids:
+                            prod_name = old_it.product.name if old_it.product else (old_it.leftover_pack.name if old_it.leftover_pack else f"Item #{old_id}")
+                            old_lt = (
+                                old_it.line_total_override
+                                if old_it.line_total_override is not None
+                                else (Decimal(old_it.quantity) * Decimal(str(old_it.unit_price))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                            )
+                            audit_entries.append({
+                                'action': OrderAuditLog.ActionType.ITEM_REMOVED,
+                                'order_item_id': old_id,
+                                'product_name': prod_name,
+                                'changes': [
+                                    {'field': 'quantity', 'label': 'Quantity', 'old': str(old_it.quantity), 'new': 'Removed'},
+                                    {'field': 'line_total', 'label': 'Line Total (€)', 'old': str(old_lt), 'new': '0.00'},
+                                ],
+                                'summary': f"Removed {prod_name} from invoice ({old_it.quantity} {old_it.unit_name or ''}, €{old_lt})".strip(),
+                            })
+                            old_it.delete()
+
+                # ── 4. Recalculate & Persist Order Totals ─────────────────
+                new_subtotal = new_subtotal.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                effective_promo = min(new_subtotal, new_promo).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                new_total = max(Decimal('0.00'), new_subtotal - effective_promo + new_shipping).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+                total_diffs = []
+                if new_subtotal != old_subtotal.quantize(Decimal('0.01')):
+                    order.cart_subtotal = new_subtotal
+                    order_update_fields.append('cart_subtotal')
+                    total_diffs.append({'field': 'cart_subtotal', 'label': 'Subtotal (€)', 'old': str(old_subtotal.quantize(Decimal('0.01'))), 'new': str(new_subtotal)})
+                if effective_promo != old_promo.quantize(Decimal('0.01')):
+                    order.promo_discount = effective_promo
+                    order_update_fields.append('promo_discount')
+                    total_diffs.append({'field': 'promo_discount', 'label': 'Discount (€)', 'old': str(old_promo.quantize(Decimal('0.01'))), 'new': str(effective_promo)})
+                if new_shipping != existing_shipping.quantize(Decimal('0.01')):
+                    total_diffs.append({'field': 'shipping_cost', 'label': 'Shipping (€)', 'old': str(existing_shipping.quantize(Decimal('0.01'))), 'new': str(new_shipping)})
+                if new_total != old_total.quantize(Decimal('0.01')):
+                    order.total_amount = new_total
+                    order_update_fields.append('total_amount')
+                    total_diffs.append({'field': 'total_amount', 'label': 'Grand Total (€)', 'old': str(old_total.quantize(Decimal('0.01'))), 'new': str(new_total)})
+
+                if order_update_fields:
+                    order.save(update_fields=list(dict.fromkeys(order_update_fields)))
+
+                if meta_diffs:
+                    audit_entries.append({
+                        'action': OrderAuditLog.ActionType.WHOLESALE_FULFILLMENT_EDIT,
+                        'order_item_id': None,
+                        'product_name': 'INVOICE DETAILS',
+                        'changes': meta_diffs,
+                        'summary': 'Invoice details updated: ' + '; '.join(f"{d['label']} {d['old']} → {d['new']}" for d in meta_diffs),
+                    })
+                if status_changed_diff:
+                    audit_entries.append({
+                        'action': OrderAuditLog.ActionType.ORDER_STATUS_CHANGE,
+                        'order_item_id': None,
+                        'product_name': 'ORDER STATUS',
+                        'changes': [status_changed_diff],
+                        'summary': f"Order Status: {status_changed_diff['old']} → {status_changed_diff['new']} (via invoice edit)",
+                    })
+                if total_diffs:
+                    audit_entries.append({
+                        'action': OrderAuditLog.ActionType.WHOLESALE_FULFILLMENT_EDIT,
+                        'order_item_id': None,
+                        'product_name': 'INVOICE TOTAL',
+                        'changes': total_diffs,
+                        'summary': f"Invoice total updated: €{old_total.quantize(Decimal('0.01'))} → €{new_total}",
+                    })
+
+                for entry in audit_entries:
+                    OrderAuditLog.objects.create(
+                        order=order,
+                        order_number=order.order_number,
+                        order_item_id=entry['order_item_id'],
+                        product_name=entry['product_name'],
+                        action=entry['action'],
+                        actor=user if user.__class__.__name__ != 'WholesaleUser' else None,
+                        actor_name=actor_name,
+                        actor_email=actor_email,
+                        actor_role=actor_role,
+                        changes=entry['changes'],
+                        summary=entry['summary'],
+                        reason=reason,
+                        ip_address=ip_address,
+                    )
+
+                if audit_entries:
+                    OrderUpdate.objects.create(
+                        order=order,
+                        status=order.status,
+                        notes=f"Invoice edited by {actor_name} ({actor_role})." + (f" Reason: {reason}" if reason else ""),
+                    )
+
+        except serializers.ValidationError as e:
+            detail = e.detail[0] if isinstance(e.detail, list) else e.detail
+            return Response({'detail': str(detail)}, status=status.HTTP_400_BAD_REQUEST)
+
+        order = Order.objects.select_related('user', 'wholesale_user', 'payment', 'fulfillment_store').prefetch_related(
+            'items__product', 'items__leftover_pack', 'items__color', 'items__size', 'updates'
+        ).get(pk=order.pk)
+        return Response(OrderReadSerializer(order, context={'request': request}).data, status=status.HTTP_200_OK)
+
     @action(detail=True, methods=['post'], url_path='edit-items', permission_classes=[permissions.IsAuthenticated])
     def edit_items(self, request, order_number=None):
         """

@@ -166,12 +166,12 @@ function PackFormModal({ pack, stores, categories, storeSlug, onClose, onSave })
                 </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input label="Selling Price (€)" type="number" step="0.01" value={form.price} onChange={e => set('price', e.target.value)} required />
                 <Input label="Original Price (€)" type="number" step="0.01" value={form.original_price} onChange={e => set('original_price', e.target.value)} placeholder="(Optional)" />
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 <CustomSelect 
                     label="Package Type" 
                     value={form.package_type} 
@@ -183,7 +183,7 @@ function PackFormModal({ pack, stores, categories, storeSlug, onClose, onSave })
                 <Input label="Stock" type="number" value={form.stock} onChange={e => set('stock', e.target.value)} required />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <CustomSelect 
                     label="Shipping Category" 
                     value={form.shipping_category} 
@@ -442,7 +442,7 @@ export default function LeftoverPacksPage() {
         </div>
         
         {stores.length > 1 && (
-            <div className="flex items-center gap-3 w-[250px]">
+            <div className="flex items-center gap-3 w-full sm:w-[250px]">
                 <Store size={18} className="text-slate-500 shrink-0" />
                 <div className="flex-1 min-w-0">
                     <SearchableSelect

@@ -1,15 +1,189 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import useSWR from "swr";
 import api from "@/app/dashboard/_lib/api";
 import { getDeliveryWindows, getDeliveryOption } from "@/lib/api";
-import { Loader2, Check, Package, ArrowRight, ArrowLeft } from "lucide-react";
+import { Loader2, Check, Package, ArrowRight, ArrowLeft, ChevronDown } from "lucide-react";
 import { useToastContext } from "@/app/dashboard/_components/Toaster";
 
 // Reuse website's checkout components
 import DeliverySection from "@/app/checkout/components/DeliverySection";
 import PaymentSection from "@/app/checkout/components/PaymentSection";
+
+function UnitSelectDropdown({ value, options = [], onChange, fmtFactor, isSubUnit = false }) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const selected = options.find((o) => o.key === value) || options[0];
+
+  const computePosition = () => {
+    const el = triggerRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = Math.max(rect.width, 196);
+    const estHeight = Math.min(options.length * 40 + 44, 280);
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(120, Math.min(280, openUp ? spaceAbove : spaceBelow));
+
+    let left = rect.right - menuWidth;
+    if (left < 12) left = 12;
+    if (left + menuWidth > window.innerWidth - 12) left = Math.max(12, window.innerWidth - menuWidth - 12);
+
+    return {
+      left,
+      width: menuWidth,
+      maxHeight,
+      ...(openUp
+        ? { bottom: window.innerHeight - rect.top + 6, top: "auto" }
+        : { top: rect.bottom + 6, bottom: "auto" }),
+    };
+  };
+
+  const toggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const pos = computePosition();
+    if (pos) {
+      setCoords(pos);
+      setOpen(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e) => {
+      if (triggerRef.current?.contains(e.target) || menuRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    const onScrollOrResize = (e) => {
+      if (menuRef.current && e?.target && menuRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={toggleOpen}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`inline-flex items-center justify-between gap-2 min-w-[106px] max-w-[160px] px-2.5 py-1.5 text-xs sm:text-sm font-medium border rounded-lg transition-all cursor-pointer select-none ${
+          open
+            ? "border-[#00694C] ring-2 ring-[#00694C]/15 bg-white text-slate-900"
+            : isSubUnit
+              ? "bg-emerald-50 border-[#00694C]/70 text-[#00694C] hover:bg-emerald-100/70"
+              : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50/70"
+        }`}
+      >
+        <span className="truncate">
+          {selected ? (selected.isBase ? selected.label : `${selected.label} (${fmtFactor(selected.factor)}×)`) : "Unit"}
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+            open ? "rotate-180 text-[#00694C]" : isSubUnit ? "text-[#00694C]" : "text-slate-400"
+          }`}
+        />
+      </button>
+
+      {open &&
+        coords &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+              top: coords.top === "auto" ? "auto" : `${coords.top}px`,
+              bottom: coords.bottom === "auto" ? "auto" : `${coords.bottom}px`,
+              maxHeight: `${coords.maxHeight}px`,
+              zIndex: 9999,
+            }}
+            className="bg-white border border-slate-200/90 rounded-xl shadow-xl shadow-slate-900/12 overflow-hidden flex flex-col"
+          >
+            <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between shrink-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Select Unit
+              </span>
+              <span className="text-[10px] font-medium text-slate-400 tabular-nums">
+                {options.length}
+              </span>
+            </div>
+
+            <div className="overflow-y-auto p-1.5 space-y-0.5 flex-1">
+              {options.map((opt) => {
+                const isSelected = selected?.key === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      onChange(opt);
+                      setOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-emerald-50 text-[#00694C]"
+                        : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-xs truncate ${isSelected ? "font-bold" : "font-semibold"}`}>
+                          {opt.label}
+                        </span>
+                        {opt.isBase ? (
+                          <span className="px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-wide rounded bg-slate-100 text-slate-500 shrink-0">
+                            Base
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-[1px] text-[9px] font-bold rounded bg-emerald-100/80 text-[#00694C] tabular-nums shrink-0">
+                            {fmtFactor(opt.factor)}×
+                          </span>
+                        )}
+                      </div>
+                      {opt.fullName && opt.fullName.trim().toLowerCase() !== opt.label.trim().toLowerCase() && (
+                        <p className="text-[10px] text-slate-400 truncate mt-0.5">{opt.fullName}</p>
+                      )}
+                    </div>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[#00694C] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
 
 export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
   const toast = useToastContext();
@@ -290,17 +464,41 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
   };
 
   const handleUpdateItem = (productId, field, value) => {
-    setOrderItems(prev => ({
-      ...prev,
-      [productId]: {
-        ...prev[productId],
-        [field]: value,
-        // Automatically check the item if quantity is set > 0 and wasn't manually unchecked
-        ...(field === 'qty' && value > 0 && prev[productId]?.selected === undefined ? { selected: true } : {}),
-        // If they specify a size, automatically check it if qty > 0
-        ...(field === 'size' && prev[productId]?.qty > 0 && prev[productId]?.selected === undefined ? { selected: true } : {})
+    setOrderItems((prev) => {
+      const current = prev[productId] || {};
+
+      if (field === "qty") {
+        const nextQty = Math.max(0, Number(value) || 0);
+        return {
+          ...prev,
+          [productId]: {
+            ...current,
+            qty: nextQty,
+            selected: nextQty > 0,
+          },
+        };
       }
-    }));
+
+      if (field === "selected") {
+        const isChecked = Boolean(value);
+        return {
+          ...prev,
+          [productId]: {
+            ...current,
+            selected: isChecked,
+            qty: isChecked ? (current.qty > 0 ? current.qty : 1) : 0,
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        [productId]: {
+          ...current,
+          [field]: value,
+        },
+      };
+    });
   };
 
   const toggleSelectAll = (e) => {
@@ -467,7 +665,7 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
           </div>
 
           {/* Product Table */}
-          <div className="flex-1 overflow-y-auto bg-slate-50/50 p-4">
+          <div className="flex-1 overflow-y-auto bg-slate-50/50 p-2 sm:p-4">
             {isLoading ? (
               <div className="flex items-center justify-center h-64">
                 <Loader2 className="w-8 h-8 text-[#00694C] animate-spin" />
@@ -549,25 +747,16 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
                               <div className="flex justify-center">
-                                <select
+                                <UnitSelectDropdown
                                   value={activeUnit.key}
-                                  onChange={(e) => {
-                                    const nextOpt = unitOpts.find((o) => o.key === e.target.value) || unitOpts[0];
+                                  options={unitOpts}
+                                  fmtFactor={fmtFactor}
+                                  isSubUnit={!activeUnit.isBase}
+                                  onChange={(nextOpt) => {
                                     handleUpdateItem(product.id, "unitKey", nextOpt.key);
                                     handleUpdateItem(product.id, "size", nextOpt.label);
                                   }}
-                                  className={`min-w-[100px] max-w-[155px] px-2 py-1.5 text-xs sm:text-sm font-medium border rounded focus:outline-none focus:border-[#00694C] cursor-pointer ${
-                                    !activeUnit.isBase
-                                      ? "bg-emerald-50 border-[#00694C] text-[#00694C]"
-                                      : "bg-white border-slate-200 text-slate-700"
-                                  }`}
-                                >
-                                  {unitOpts.map((opt) => (
-                                    <option key={opt.key} value={opt.key}>
-                                      {opt.isBase ? opt.label : `${opt.label} (${fmtFactor(opt.factor)}×)`}
-                                    </option>
-                                  ))}
-                                </select>
+                                />
                               </div>
                             </td>
                           </tr>
@@ -579,11 +768,11 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
                 </div>
                 {/* Pagination Controls */}
                 {totalPages > 1 && (
-                  <div className="border-t border-slate-200 p-4 flex items-center justify-between bg-white">
-                    <p className="text-sm text-slate-500">
+                  <div className="border-t border-slate-200 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white">
+                    <p className="text-xs sm:text-sm text-slate-500 text-center sm:text-left">
                       Showing <span className="font-medium text-slate-800">{(currentPage - 1) * PAGE_SIZE + 1}</span> to <span className="font-medium text-slate-800">{Math.min(currentPage * PAGE_SIZE, displayedProducts.length)}</span> of <span className="font-medium text-slate-800">{displayedProducts.length}</span> products
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 sm:gap-2">
                       <button
                         onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                         disabled={currentPage === 1}

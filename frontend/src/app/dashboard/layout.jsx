@@ -15,6 +15,7 @@ function DashboardShell({ children }) {
   const { user, loading } = useDashboardAuth();
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   // Login page has no shell
   if (pathname === "/dashboard/login") {
@@ -40,16 +41,21 @@ function DashboardShell({ children }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f8fafc]">
-      <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
-      <div className="flex-1 flex flex-col min-w-0">
-        <Header />
+    <div className="flex min-h-screen w-full max-w-full overflow-x-clip bg-[#f8fafc]">
+      <Sidebar
+        collapsed={collapsed}
+        onToggle={() => setCollapsed(!collapsed)}
+        mobileOpen={mobileOpen}
+        onMobileClose={() => setMobileOpen(false)}
+      />
+      <div className="flex-1 flex flex-col min-w-0 w-full max-w-full">
+        <Header onMenuClick={() => setMobileOpen(true)} />
         {user?.userType === "VENDOR" && user?.vendorStatus && user.vendorStatus !== "APPROVED" && (
           <div className="px-4 py-2 text-xs font-medium text-center bg-amber-50 text-amber-700 border-b border-amber-200">
             Your vendor account is <span className="font-bold">{user.vendorStatus.toLowerCase()}</span>. Some actions may be restricted until approval.
           </div>
         )}
-        <main className="flex-1 overflow-y-auto" style={{ scrollbarGutter: "stable" }}>{children}</main>
+        <main className="flex-1 min-w-0 w-full max-w-full overflow-y-auto overflow-x-clip" style={{ scrollbarGutter: "stable" }}>{children}</main>
       </div>
       <Toaster position="top-right" />
       <AnnouncementListener />

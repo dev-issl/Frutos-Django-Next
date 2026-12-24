@@ -434,3 +434,57 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+/* ── Global Responsive Dashboard Rules ── */
+@media (max-width: 640px) {
+  .db-card-header {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .db-modal-overlay {
+    padding: 8px;
+  }
+
+  .db-modal-header {
+    padding: 14px 16px;
+  }
+
+  .db-modal-body {
+    padding: 14px 16px;
+  }
+
+  .db-detail-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .db-detail-value {
+    text-align: left;
+    word-break: break-word;
+  }
+
+  .db-btn-primary,
+  .db-btn-secondary,
+  .db-btn-danger {
+    padding: 7px 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .db-filter-pill {
+    padding: 5px 11px;
+    font-size: 11px;
+  }
+
+  .db-table thead th,
+  .db-table tbody td {
+    padding: 9px 11px;
+    font-size: 12px;
+  }
+}
+
+.recharts-responsive-container {
+  min-width: 0;
+}

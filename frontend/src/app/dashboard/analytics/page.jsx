@@ -1,503 +1,284 @@
-// "use client";
-
-// import {
-//   BarChart, Bar, PieChart, Pie, Cell,
-//   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-//   AreaChart, Area, Legend,
-// } from "recharts";
-// import Container from "@/app/dashboard/_components/Container";
-// import { TrendingUp, ShoppingCart, DollarSign, Users, Package, CheckCircle, Clock, XCircle, Loader2, BarChart2 } from "lucide-react";
-// import useSWR from "swr";
-// import { fetchAdminDashboardStats } from "@/app/dashboard/_lib/auth";
-// import { ordersService, productsService } from "@/app/dashboard/_lib/services";
-
-// // Chart color palette
-// const PALETTE = ["#18181b", "#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444"];
-// const STATUS_COLORS = {
-//   PENDING: "#f59e0b", PROCESSING: "#3b82f6", SHIPPED: "#8b5cf6",
-//   DELIVERED: "#10b981", CANCELLED: "#ef4444",
-// };
-// const PAYMENT_COLORS = { PAID: "#10b981", PENDING: "#f59e0b", FAILED: "#ef4444" };
-
-// function KpiCard({ label, value, icon: Icon, sub, color = "gray" }) {
-//   const colors = {
-//     indigo: "bg-indigo-50 text-indigo-600",
-//     emerald: "bg-emerald-50 text-emerald-600",
-//     blue: "bg-blue-50 text-blue-600",
-//     amber: "bg-amber-50 text-amber-600",
-//     violet: "bg-violet-50 text-violet-600",
-//     red: "bg-red-50 text-red-600",
-//     gray: "bg-slate-100 text-slate-600",
-//   };
-//   return (
-//     <div className="bg-white border border-slate-200 rounded-lg p-4">
-//       <div className="flex items-start justify-between mb-3">
-//         <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${colors[color]}`}>
-//           <Icon className="w-4.5 h-4.5" size={18} />
-//         </div>
-//       </div>
-//       <p className="text-2xl font-bold text-slate-800 leading-tight">{value}</p>
-//       <p className="text-xs text-slate-500 mt-0.5">{label}</p>
-//       {sub && <p className="text-xs text-slate-400 mt-0.5 font-medium">{sub}</p>}
-//     </div>
-//   );
-// }
-
-// function ChartCard({ title, children, className = "" }) {
-//   return (
-//     <div className={`bg-white border border-slate-200 rounded-lg p-4 ${className}`}>
-//       <h3 className="text-sm font-semibold text-slate-800 mb-4">{title}</h3>
-//       {children}
-//     </div>
-//   );
-// }
-
-// const CustomTooltip = ({ active, payload, label, prefix = "" }) => {
-//   if (!active || !payload?.length) return null;
-//   return (
-//     <div className="bg-white border border-slate-200 rounded-lg shadow-lg px-3 py-2 text-xs">
-//       {label && <p className="text-slate-500 mb-1">{label}</p>}
-//       {payload.map((p, i) => (
-//         <p key={i} className="font-medium" style={{ color: p.color || p.fill }}>
-//           {p.name}: {prefix}{typeof p.value === "number" ? p.value.toLocaleString() : p.value}
-//         </p>
-//       ))}
-//     </div>
-//   );
-// };
-
-// export default function AnalyticsPage() {
-//   const { data: rawStats, isLoading: statsLoading } = useSWR(
-//     "analytics-stats", fetchAdminDashboardStats, { revalidateOnFocus: false }
-//   );
-//   const { data: recentOrders } = useSWR(
-//     "analytics-orders",
-//     () => ordersService.list({ page_size: 500, ordering: "-ordered_at" }),
-//     { revalidateOnFocus: false }
-//   );
-//   const { data: topProductsRaw } = useSWR(
-//     "analytics-products",
-//     () => productsService.list({ page_size: 10, ordering: "-created_at" }),
-//     { revalidateOnFocus: false }
-//   );
-
-//   const stats = rawStats?.statistics || rawStats || {};
-//   const orders = recentOrders?.results || (Array.isArray(recentOrders) ? recentOrders : []);
-//   const topProducts = (topProductsRaw?.results || (Array.isArray(topProductsRaw) ? topProductsRaw : [])).slice(0, 10);
-
-//   // â”€â”€â”€ Computed Metrics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   const totalRevenue = Number(stats?.total_revenue || 0) || orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-//   const totalOrders = Number(stats?.total_orders || 0) || orders.length;
-//   const totalUsers = Number(stats?.total_users || 0);
-//   const totalProducts = Number(stats?.total_products || 0);
-//   const avgOrderValue = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
-//   const deliveredCount = orders.filter(o => o.status === "DELIVERED").length;
-//   const deliveryRate = orders.length > 0 ? Math.round((deliveredCount / orders.length) * 100) : 0;
-//   const paidCount = orders.filter(o => o.payment_status === "PAID").length;
-//   const pendingCount = orders.filter(o => o.status === "PENDING").length;
-
-//   // â”€â”€â”€ Monthly Aggregations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   const MONTH_ORDER = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-//   const monthlyMap = {};
-//   orders.forEach(o => {
-//     const d = new Date(o.ordered_at);
-//     const key = d.toLocaleString("default", { month: "short" });
-//     if (!monthlyMap[key]) monthlyMap[key] = { month: key, revenue: 0, orders: 0, monthIdx: d.getMonth() };
-//     monthlyMap[key].revenue += Number(o.total_amount || 0);
-//     monthlyMap[key].orders += 1;
-//   });
-//   const monthlyData = Object.values(monthlyMap)
-//     .sort((a, b) => a.monthIdx - b.monthIdx)
-//     .map(m => ({ ...m, revenue: Math.round(m.revenue) }));
-
-//   // â”€â”€â”€ Last 14 days daily orders â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   const dailyMap = {};
-//   const now = new Date();
-//   for (let i = 13; i >= 0; i--) {
-//     const d = new Date(now); d.setDate(d.getDate() - i);
-//     const key = `${d.getMonth()+1}/${d.getDate()}`;
-//     dailyMap[key] = { day: key, orders: 0, revenue: 0 };
-//   }
-//   orders.forEach(o => {
-//     const d = new Date(o.ordered_at);
-//     const key = `${d.getMonth()+1}/${d.getDate()}`;
-//     if (dailyMap[key]) {
-//       dailyMap[key].orders += 1;
-//       dailyMap[key].revenue += Number(o.total_amount || 0);
-//     }
-//   });
-//   const dailyData = Object.values(dailyMap);
-
-//   // â”€â”€â”€ Status & Payment Breakdown â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   const statusMap = {};
-//   const paymentMap = {};
-//   orders.forEach(o => {
-//     statusMap[o.status] = (statusMap[o.status] || 0) + 1;
-//     paymentMap[o.payment_status] = (paymentMap[o.payment_status] || 0) + 1;
-//   });
-//   const statusBreakdown = Object.entries(statusMap).map(([name, value]) => ({ name, value }));
-//   const paymentBreakdown = Object.entries(paymentMap).map(([name, value]) => ({ name, value }));
-
-//   if (statsLoading) {
-//     return (
-//       <Container title="Analytics" description="Store performance metrics">
-//         <div className="flex items-center justify-center py-20">
-//           <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-//         </div>
-//       </Container>
-//     );
-//   }
-
-//   return (
-//     <Container title="Analytics" description="Real-time store performance metrics and insights">
-
-//       {/* KPI Row 1 */}
-//       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-//         <KpiCard label="Total Revenue" value={`à§³${totalRevenue.toLocaleString()}`} icon={DollarSign} color="emerald" sub="all time" />
-//         <KpiCard label="Total Orders" value={totalOrders.toLocaleString()} icon={ShoppingCart} color="blue" sub={`${pendingCount} pending`} />
-//         <KpiCard label="Avg Order Value" value={`à§³${avgOrderValue.toLocaleString()}`} icon={TrendingUp} color="indigo" sub="per order" />
-//         <KpiCard label="Delivery Rate" value={`${deliveryRate}%`} icon={CheckCircle} color="emerald" sub={`${deliveredCount} delivered`} />
-//         <KpiCard label="Total Users" value={totalUsers.toLocaleString()} icon={Users} color="violet" sub={`${stats?.total_customers || 0} customers`} />
-//         <KpiCard label="Products" value={totalProducts.toLocaleString()} icon={Package} color="amber" sub="listed" />
-//       </div>
-
-//       {/* Charts Row 1: Revenue + Daily Orders */}
-//       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-//         <ChartCard title="Monthly Revenue (à§³)">
-//           <div className="h-56">
-//             {monthlyData.length > 0 ? (
-//               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-//                 <AreaChart data={monthlyData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-//                   <defs>
-//                     <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-//                       <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.2} />
-//                       <stop offset="95%" stopColor="#4f46e5" stopOpacity={0} />
-//                     </linearGradient>
-//                   </defs>
-//                   <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-//                   <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#9ca3af" />
-//                   <YAxis tick={{ fontSize: 11 }} stroke="#9ca3af" />
-//                   <Tooltip content={<CustomTooltip prefix="à§³" />} />
-//                   <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#4f46e5" fill="url(#revGrad)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
-//                 </AreaChart>
-//               </ResponsiveContainer>
-//             ) : (
-//               <div className="flex items-center justify-center h-full text-sm text-slate-400">No revenue data yet</div>
-//             )}
-//           </div>
-//         </ChartCard>
-
-//         <ChartCard title="Monthly Order Volume">
-//           <div className="h-56">
-//             {monthlyData.length > 0 ? (
-//               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-//                 <BarChart data={monthlyData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-//                   <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-//                   <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#9ca3af" />
-//                   <YAxis tick={{ fontSize: 11 }} stroke="#9ca3af" allowDecimals={false} />
-//                   <Tooltip content={<CustomTooltip />} />
-//                   <Bar dataKey="orders" name="Orders" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
-//                 </BarChart>
-//               </ResponsiveContainer>
-//             ) : (
-//               <div className="flex items-center justify-center h-full text-sm text-slate-400">No order data yet</div>
-//             )}
-//           </div>
-//         </ChartCard>
-//       </div>
-
-//       {/* Charts Row 2: Daily trend + Status + Payment */}
-//       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-//         <ChartCard title="Last 14 Days â€” Daily Orders" className="lg:col-span-1">
-//           <div className="h-48">
-//             <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-//               <AreaChart data={dailyData} margin={{ top: 4, right: 4, left: -28, bottom: 0 }}>
-//                 <defs>
-//                   <linearGradient id="dayGrad" x1="0" y1="0" x2="0" y2="1">
-//                     <stop offset="5%" stopColor="#10b981" stopOpacity={0.2} />
-//                     <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-//                   </linearGradient>
-//                 </defs>
-//                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-//                 <XAxis dataKey="day" tick={{ fontSize: 9 }} stroke="#9ca3af" interval={3} />
-//                 <YAxis tick={{ fontSize: 10 }} stroke="#9ca3af" allowDecimals={false} />
-//                 <Tooltip content={<CustomTooltip />} />
-//                 <Area type="monotone" dataKey="orders" name="Orders" stroke="#10b981" fill="url(#dayGrad)" strokeWidth={2} dot={false} />
-//               </AreaChart>
-//             </ResponsiveContainer>
-//           </div>
-//         </ChartCard>
-
-//         <ChartCard title="Orders by Status">
-//           <div className="h-36">
-//             {statusBreakdown.length > 0 ? (
-//               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-//                 <PieChart>
-//                   <Pie data={statusBreakdown} cx="50%" cy="50%" innerRadius={35} outerRadius={58} dataKey="value" stroke="none">
-//                     {statusBreakdown.map((entry, i) => (
-//                       <Cell key={i} fill={STATUS_COLORS[entry.name] || PALETTE[i % PALETTE.length]} />
-//                     ))}
-//                   </Pie>
-//                   <Tooltip contentStyle={{ fontSize: "11px", borderRadius: "8px" }} />
-//                 </PieChart>
-//               </ResponsiveContainer>
-//             ) : (
-//               <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
-//             )}
-//           </div>
-//           <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center mt-1">
-//             {statusBreakdown.map(item => (
-//               <span key={item.name} className="flex items-center gap-1 text-[10px] text-slate-500">
-//                 <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: STATUS_COLORS[item.name] || "#999" }} />
-//                 {item.name} ({item.value})
-//               </span>
-//             ))}
-//           </div>
-//         </ChartCard>
-
-//         <ChartCard title="Payment Status">
-//           <div className="h-36">
-//             {paymentBreakdown.length > 0 ? (
-//               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-//                 <PieChart>
-//                   <Pie data={paymentBreakdown} cx="50%" cy="50%" innerRadius={35} outerRadius={58} dataKey="value" stroke="none">
-//                     {paymentBreakdown.map((entry, i) => (
-//                       <Cell key={i} fill={PAYMENT_COLORS[entry.name] || PALETTE[i % PALETTE.length]} />
-//                     ))}
-//                   </Pie>
-//                   <Tooltip contentStyle={{ fontSize: "11px", borderRadius: "8px" }} />
-//                 </PieChart>
-//               </ResponsiveContainer>
-//             ) : (
-//               <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
-//             )}
-//           </div>
-//           <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center mt-1">
-//             {paymentBreakdown.map(item => (
-//               <span key={item.name} className="flex items-center gap-1 text-[10px] text-slate-500">
-//                 <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: PAYMENT_COLORS[item.name] || "#999" }} />
-//                 {item.name} ({item.value})
-//               </span>
-//             ))}
-//           </div>
-//         </ChartCard>
-//       </div>
-
-//       {/* Summary Metric Boxes */}
-//       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-//         {[
-//           ["Customers", stats?.total_customers || 0, "bg-blue-50 text-blue-700"],
-//           ["Sellers", stats?.total_sellers || 0, "bg-emerald-50 text-emerald-700"],
-//           ["Vendors", stats?.total_vendors || 0, "bg-violet-50 text-violet-700"],
-//           ["Admins", stats?.total_admins || 0, "bg-amber-50 text-amber-700"],
-//           ["Paid Orders", paidCount, "bg-emerald-50 text-emerald-700"],
-//           ["Cancelled", statusMap.CANCELLED || 0, "bg-red-50 text-red-700"],
-//         ].map(([label, val, cls]) => (
-//           <div key={label} className="bg-white border border-slate-200 rounded-lg px-4 py-3">
-//             <p className="text-xs text-slate-500">{label}</p>
-//             <p className={`text-xl font-bold mt-0.5 ${cls}`}>{Number(val).toLocaleString()}</p>
-//           </div>
-//         ))}
-//       </div>
-
-//       {/* Top Products */}
-//       <div className="bg-white border border-slate-200 rounded-lg">
-//         <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2">
-//           <BarChart2 className="w-4 h-4 text-slate-400" />
-//           <h3 className="text-sm font-semibold text-slate-800">Product Inventory Overview</h3>
-//         </div>
-//         {topProducts.length > 0 ? (
-//           <div className="overflow-x-auto">
-//             <table className="w-full text-sm">
-//               <thead>
-//                 <tr className="border-b border-slate-100">
-//                   {["#", "Product Name", "Price", "Stock", "Status", "Stock Level"].map(h => (
-//                     <th key={h} className="px-4 py-2.5 text-left text-xs font-medium text-slate-500">{h}</th>
-//                   ))}
-//                 </tr>
-//               </thead>
-//               <tbody>
-//                 {topProducts.map((product, i) => {
-//                   const maxStock = Math.max(...topProducts.map(p => Number(p.stock || 0)), 1);
-//                   const stockPct = Math.min(100, (Number(product.stock || 0) / maxStock) * 100);
-//                   const stockColor = stockPct > 60 ? "#10b981" : stockPct > 25 ? "#f59e0b" : "#ef4444";
-//                   return (
-//                     <tr key={product.id || i} className="border-b border-gray-50 last:border-0 hover:bg-slate-50 transition-colors">
-//                       <td className="px-4 py-2.5 text-xs text-slate-400">{i + 1}</td>
-//                       <td className="px-4 py-2.5 font-medium text-slate-800 max-w-[200px] truncate">{product.name}</td>
-//                       <td className="px-4 py-2.5 text-slate-700">à§³{Number(product.price || 0).toLocaleString()}</td>
-//                       <td className="px-4 py-2.5 text-slate-700 font-medium">{product.stock ?? "â€”"}</td>
-//                       <td className="px-4 py-2.5">
-//                         <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${product.is_active !== false ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-//                           {product.is_active !== false ? "Active" : "Inactive"}
-//                         </span>
-//                       </td>
-//                       <td className="px-4 py-2.5 w-32">
-//                         <div className="w-full bg-slate-100 h-1.5 rounded-full">
-//                           <div className="h-1.5 rounded-full transition-all" style={{ width: `${stockPct}%`, backgroundColor: stockColor }} />
-//                         </div>
-//                       </td>
-//                     </tr>
-//                   );
-//                 })}
-//               </tbody>
-//             </table>
-//           </div>
-//         ) : (
-//           <div className="px-4 py-8 text-center text-sm text-slate-400">No products data available</div>
-//         )}
-//       </div>
-
-//     </Container>
-//   );
-// }
-
 "use client";
 
-import React, { useState, useMemo } from "react";
+import { useState, useMemo } from "react";
+import Link from "next/link";
+import useSWR from "swr";
+import { motion } from "framer-motion";
 import {
   BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   AreaChart, Area, Legend,
 } from "recharts";
-import Container from "@/app/dashboard/_components/Container";
-import { TrendingUp, ShoppingCart, DollarSign, Users, Package, CheckCircle, Clock, XCircle, Loader2, BarChart2, Store, MapPin, Tag } from "lucide-react";
-import useSWR from "swr";
-import Link from "next/link";
+import {
+  TrendingUp, ShoppingCart, Euro, Users, Package, CheckCircle2,
+  Loader2, BarChart2, Store, MapPin, Tag, RefreshCw, ArrowUpRight,
+} from "lucide-react";
 import { fetchAdminDashboardStats } from "@/app/dashboard/_lib/auth";
-import { ordersService, productsService, storesService, leftoverPacksService, offersService } from "@/app/dashboard/_lib/services";
+import {
+  ordersService, productsService, storesService, leftoverPacksService, offersService,
+} from "@/app/dashboard/_lib/services";
 import CustomDatePicker from "@/app/dashboard/_components/CustomDatePicker";
 import StockReportPanel from "@/app/dashboard/_components/StockReportPanel";
+import {
+  SmoothNumber, SmoothChartViewport, SmoothProgressBar, SILK_EASE, CHART_ANIM,
+} from "@/app/dashboard/_components/SmoothViz";
 
-// Chart color palette
-const PALETTE = ["#10b981", "#f97316"];
+// ── Cohesive Enterprise Palette ──────────────────────────────────────────────
+const BRAND = "#00694C";
+const FALLBACK_PALETTE = ["#00694C", "#2563eb", "#d97706", "#4f46e5", "#64748b"];
 const STATUS_COLORS = {
-  PENDING: "#f97316", PROCESSING: "#10b981", SHIPPED: "#f97316",
-  DELIVERED: "#10b981", CANCELLED: "#f97316",
+  PENDING: "#d97706",
+  PROCESSING: "#2563eb",
+  SHIPPED: "#4f46e5",
+  DELIVERED: "#00694C",
+  CANCELLED: "#dc2626",
 };
-const PAYMENT_COLORS = { PAID: "#10b981", PENDING: "#f97316", FAILED: "#f97316" };
+const PAYMENT_COLORS = {
+  PAID: "#00694C",
+  PENDING: "#d97706",
+  UNPAID: "#f59e0b",
+  FAILED: "#dc2626",
+  REFUNDED: "#64748b",
+};
 
-function KpiCard({ label, value, icon: Icon, sub, color = "gray", href }) {
-  const colors = {
-    indigo: "bg-indigo-50 text-indigo-600",
-    emerald: "bg-emerald-50 text-emerald-600",
-    blue: "bg-blue-50 text-blue-600",
-    amber: "bg-amber-50 text-amber-600",
-    violet: "bg-violet-50 text-violet-600",
-    red: "bg-red-50 text-red-600",
-    gray: "bg-slate-100 text-slate-500",
-  };
-  const valColors = {
-    indigo: "text-slate-800",
-    emerald: "text-emerald-600",
-    blue: "text-slate-800",
-    amber: "text-slate-800",
-    violet: "text-slate-800",
-    red: "text-slate-800",
-    gray: "text-slate-800",
-  };
+const SECTION_VARIANTS = {
+  hidden: { opacity: 0, y: 14 },
+  show: (i = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.58, delay: Math.min(i * 0.05, 0.28), ease: SILK_EASE },
+  }),
+};
 
-  const content = (
-    <>
-      <div className="flex items-start justify-between mb-2">
-        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${colors[color]}`}>
-          <Icon className="w-4 h-4" size={16} />
-        </div>
-      </div>
-      <p className={`text-2xl font-black leading-tight ${valColors[color]}`}>{value}</p>
-      <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-wider">{label}</p>
-      {sub && <p className="text-xs text-slate-400 mt-0.5 font-semibold">{sub}</p>}
-    </>
-  );
-
-  const className = "bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow-md transition-all block";
-
-  if (href) {
-    return (
-      <Link href={href} className={`${className} hover:-translate-y-1`}>
-        {content}
-      </Link>
-    );
-  }
-
-  return (
-    <div className={className}>
-      {content}
-    </div>
-  );
+function fmtCurrency(val, decimals = 0) {
+  return `€${Number(val || 0).toLocaleString("en-IE", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}`;
 }
 
-function ChartCard({ title, children, className = "", badge }) {
-  return (
-    <div className={`bg-white border border-slate-100 rounded-xl p-4 shadow-sm ${className}`}>
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-        {badge && <span className="px-2.5 py-1 bg-indigo-50 text-indigo-600 text-xs font-bold rounded-full">{badge}</span>}
-      </div>
-      {children}
-    </div>
-  );
+function formatLabel(raw) {
+  return String(raw || "Unknown")
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-const CustomTooltip = ({ active, payload, label, prefix = "" }) => {
+// ── Dark Executive Tooltip ───────────────────────────────────────────────────
+function ChartTooltip({ active, payload, label, currency = false }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-slate-200 rounded-xl shadow-lg px-4 py-3 text-xs">
-      {label && <p className="text-slate-500 mb-1.5 font-semibold">{label}</p>}
-      {payload.map((p, i) => (
-        <p key={i} className="font-bold" style={{ color: p.color || p.fill }}>
-          {p.name}: {prefix}{typeof p.value === "number" ? p.value.toLocaleString() : p.value}
-        </p>
-      ))}
+    <div className="bg-slate-900 text-white rounded-lg px-3 py-2 shadow-xl border border-slate-700/80 text-xs">
+      {label && <p className="font-semibold text-slate-300 mb-1">{label}</p>}
+      <div className="space-y-1">
+        {payload.map((entry, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-4">
+            <span className="flex items-center gap-1.5 text-slate-200">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ background: entry.color || entry.fill || entry.payload?.color || BRAND }}
+              />
+              {entry.name}
+            </span>
+            <span className="font-bold tabular-nums text-white">
+              {currency
+                ? fmtCurrency(entry.value, 2)
+                : Number(entry.value || 0).toLocaleString()}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
-};
+}
+
+// ── KPI Sparkline ────────────────────────────────────────────────────────────
+function MiniSparkline({ data, color = BRAND }) {
+  if (!data || data.length < 2) return null;
+  return (
+    <div className="h-8 w-20 shrink-0 hidden sm:block">
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+        <AreaChart data={data} margin={{ top: 2, right: 1, left: 1, bottom: 1 }}>
+          <Area
+            type="monotone"
+            dataKey="v"
+            stroke={color}
+            strokeWidth={1.75}
+            fill={color}
+            fillOpacity={0.12}
+            isAnimationActive
+            animationDuration={CHART_ANIM.sparkDuration}
+            animationEasing={CHART_ANIM.easing}
+            animationBegin={180}
+            dot={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// ── Reusable Donut Card with Center Total ────────────────────────────────────
+function DonutCard({ title, subtitle, data, colorMap, centerLabel = "Total" }) {
+  const total = data.reduce((s, d) => s + Number(d.value || 0), 0);
+  return (
+    <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between min-w-0 h-full">
+      <div>
+        <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+        {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+      </div>
+
+      <div className="relative h-44 w-full my-2 min-w-0">
+        {data.length === 0 ? (
+          <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
+        ) : (
+          <>
+            <SmoothChartViewport className="h-44">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                <PieChart>
+                  <Pie
+                    data={data}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius="62%"
+                    outerRadius="86%"
+                    paddingAngle={2}
+                    dataKey="value"
+                    stroke="none"
+                    isAnimationActive
+                    animationBegin={CHART_ANIM.begin}
+                    animationDuration={CHART_ANIM.pieDuration}
+                    animationEasing={CHART_ANIM.easing}
+                  >
+                    {data.map((entry, i) => (
+                      <Cell
+                        key={entry.name}
+                        fill={colorMap?.[entry.name] || FALLBACK_PALETTE[i % FALLBACK_PALETTE.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip content={<ChartTooltip />} />
+                </PieChart>
+              </ResponsiveContainer>
+            </SmoothChartViewport>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-xl font-bold text-slate-900 tabular-nums leading-none">
+                <SmoothNumber value={total} duration={1100} />
+              </span>
+              <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mt-1">
+                {centerLabel}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {data.length > 0 && (
+        <div className="space-y-1.5 pt-2.5 border-t border-slate-100">
+          {data.map((item, i) => {
+            const pct = total > 0 ? Math.round((item.value / total) * 100) : 0;
+            const dotColor = colorMap?.[item.name] || FALLBACK_PALETTE[i % FALLBACK_PALETTE.length];
+            return (
+              <div key={item.name} className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-2 text-slate-700 font-medium truncate">
+                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: dotColor }} />
+                  <span className="truncate">{formatLabel(item.name)}</span>
+                </span>
+                <span className="tabular-nums text-slate-500 shrink-0 ml-2">
+                  <strong className="text-slate-900">{item.value}</strong> · {pct}%
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AnalyticsPage() {
   const [filterType, setFilterType] = useState("ALL_TIME");
   const [customRange, setCustomRange] = useState({ start: "", end: "" });
+  const [dailyMetric, setDailyMetric] = useState("orders"); // "orders" | "revenue"
+  const [refreshing, setRefreshing] = useState(false);
 
-  const { data: rawStats, isLoading: statsLoading } = useSWR(
+  const { data: rawStats, isLoading: statsLoading, mutate: mutateStats } = useSWR(
     "analytics-stats", fetchAdminDashboardStats, { revalidateOnFocus: false }
   );
-  const { data: recentOrders } = useSWR(
+  const { data: recentOrders, mutate: mutateOrders } = useSWR(
     "analytics-orders",
     () => ordersService.list({ page_size: 500, ordering: "-ordered_at" }),
     { revalidateOnFocus: false }
   );
-  const { data: topProductsRaw } = useSWR(
+  const { data: topProductsRaw, mutate: mutateProducts } = useSWR(
     "analytics-products",
     () => productsService.list({ page_size: 10, ordering: "-created_at" }),
     { revalidateOnFocus: false }
   );
-
-  const { data: storesRaw } = useSWR(
+  const { data: storesRaw, mutate: mutateStores } = useSWR(
     "analytics-stores",
     () => storesService.list(),
     { revalidateOnFocus: false }
   );
-  const allStores = Array.isArray(storesRaw) ? storesRaw : (storesRaw?.results || []);
-  const activeStores = allStores.filter(s => s.is_active);
-  const inactiveStores = allStores.filter(s => !s.is_active);
-
-  const { data: leftoverPacksData } = useSWR(
+  const { data: leftoverPacksData, mutate: mutatePacks } = useSWR(
     "analytics-leftover-packs",
     () => leftoverPacksService.list(),
     { revalidateOnFocus: false }
   );
-  const leftoverPacks = Array.isArray(leftoverPacksData) ? leftoverPacksData : (leftoverPacksData?.results || []);
+  const { data: offersRaw, mutate: mutateOffers } = useSWR(
+    "analytics-offers",
+    () => offersService.list(),
+    { revalidateOnFocus: false }
+  );
+
+  const handleRefreshAll = async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        mutateStats(),
+        mutateOrders(),
+        mutateProducts(),
+        mutateStores(),
+        mutatePacks(),
+        mutateOffers(),
+      ]);
+    } finally {
+      setTimeout(() => setRefreshing(false), 350);
+    }
+  };
 
   const stats = rawStats?.statistics || rawStats || {};
-  const allOrders = recentOrders?.results || (Array.isArray(recentOrders) ? recentOrders : []);
-  
+  const allOrders = useMemo(
+    () => (recentOrders?.results || (Array.isArray(recentOrders) ? recentOrders : [])),
+    [recentOrders]
+  );
+  const allStores = useMemo(
+    () => (Array.isArray(storesRaw) ? storesRaw : storesRaw?.results || []),
+    [storesRaw]
+  );
+  const activeStores = allStores.filter((s) => s.is_active);
+  const inactiveStores = allStores.filter((s) => !s.is_active);
+  const leftoverPacks = useMemo(
+    () => (Array.isArray(leftoverPacksData) ? leftoverPacksData : leftoverPacksData?.results || []),
+    [leftoverPacksData]
+  );
+  const allOffers = useMemo(
+    () => (Array.isArray(offersRaw) ? offersRaw : offersRaw?.results || []),
+    [offersRaw]
+  );
+  const topProducts = useMemo(
+    () => (topProductsRaw?.results || (Array.isArray(topProductsRaw) ? topProductsRaw : [])).slice(0, 10),
+    [topProductsRaw]
+  );
+
   const orders = useMemo(() => {
-    if (!allOrders || allOrders.length === 0) return [];
+    if (!allOrders.length) return [];
     if (filterType === "ALL_TIME") return allOrders;
-    
+
     const nowDtMemo = new Date();
-    
-    return allOrders.filter(o => {
+    return allOrders.filter((o) => {
       const d = new Date(o.ordered_at);
+      if (isNaN(d)) return false;
       if (filterType === "THIS_WEEK") {
         const oneWeekAgo = new Date(nowDtMemo);
         oneWeekAgo.setDate(nowDtMemo.getDate() - 7);
@@ -519,710 +300,1028 @@ export default function AnalyticsPage() {
     });
   }, [allOrders, filterType, customRange.start, customRange.end]);
 
-  const topProducts = (topProductsRaw?.results || (Array.isArray(topProductsRaw) ? topProductsRaw : [])).slice(0, 10);
+  // ── Core Aggregations ──────────────────────────────────────────────────────
+  const totalRevenue =
+    filterType === "ALL_TIME" && Number(stats?.total_revenue)
+      ? Number(stats.total_revenue)
+      : orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
 
-  // ─── Computed Metrics ──────────────────────────────────────────────────────────
-  const totalRevenue = (filterType === "ALL_TIME" && Number(stats?.total_revenue)) 
-    ? Number(stats.total_revenue) 
-    : orders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-  
-  const totalOrders = (filterType === "ALL_TIME" && Number(stats?.total_orders))
-    ? Number(stats.total_orders)
-    : orders.length;
+  const totalOrders =
+    filterType === "ALL_TIME" && Number(stats?.total_orders)
+      ? Number(stats.total_orders)
+      : orders.length;
 
-  const { data: offersRaw } = useSWR(
-    "analytics-offers",
-    () => offersService.list(),
-    { revalidateOnFocus: false }
-  );
-  const allOffers = Array.isArray(offersRaw) ? offersRaw : (offersRaw?.results || []);
-  const activeOffersCount = allOffers.filter(o => o.is_active !== false).length;
-  const inactiveOffersCount = allOffers.filter(o => o.is_active === false).length;
-
+  const activeOffersCount = allOffers.filter((o) => o.is_active !== false).length;
+  const inactiveOffersCount = allOffers.filter((o) => o.is_active === false).length;
   const offersStatusData = [
-    { name: "Active", value: activeOffersCount },
-    { name: "Inactive", value: inactiveOffersCount }
-  ].filter(d => d.value > 0);
+    { name: "ACTIVE", value: activeOffersCount },
+    { name: "INACTIVE", value: inactiveOffersCount },
+  ].filter((d) => d.value > 0);
 
-  // Feature breakdown across all stores
   const featureMap = {};
-  allStores.forEach(s => (s.features || []).forEach(f => {
-    featureMap[f] = (featureMap[f] || 0) + 1;
+  allStores.forEach((s) => (s.features || []).forEach((f) => {
+    const label = formatLabel(f);
+    featureMap[label] = (featureMap[label] || 0) + 1;
   }));
   const featureBreakdown = Object.entries(featureMap).map(([name, value]) => ({ name, value }));
 
   const totalUsers = Number(stats?.total_users || 0);
   const totalProducts = Number(stats?.total_products || 0);
-  const avgOrderValue = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
-  const deliveredCount = orders.filter(o => o.status === "DELIVERED").length;
+  const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+  const deliveredCount = orders.filter((o) => o.status === "DELIVERED").length;
   const deliveryRate = orders.length > 0 ? Math.round((deliveredCount / orders.length) * 100) : 0;
-  const paidCount = orders.filter(o => o.payment_status === "PAID").length;
-  const pendingCount = orders.filter(o => o.status === "PENDING").length;
+  const pendingCount = orders.filter((o) => o.status === "PENDING").length;
 
-  // â”€â”€â”€ Monthly Aggregations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const MONTH_ORDER = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const monthlyMap = {};
-  orders.forEach(o => {
-    const d = new Date(o.ordered_at);
-    const key = d.toLocaleString("default", { month: "short" });
-    if (!monthlyMap[key]) monthlyMap[key] = { month: key, revenue: 0, orders: 0, monthIdx: d.getMonth() };
-    monthlyMap[key].revenue += Number(o.total_amount || 0);
-    monthlyMap[key].orders += 1;
-  });
-  const monthlyData = Object.values(monthlyMap)
-    .sort((a, b) => a.monthIdx - b.monthIdx)
-    .map(m => ({ ...m, revenue: Math.round(m.revenue) }));
+  // Monthly & Daily series
+  const {
+    monthlyData,
+    dailyData,
+    statusBreakdown,
+    paymentBreakdown,
+    storePerformanceArray,
+    totalLeftoverPacksAvailable,
+    totalLeftoverPacksSold,
+    leftoverPackOrdersCount,
+    leftoverPackRevenue,
+    leftoverPacksByStore,
+  } = useMemo(() => {
+    const monthlyMap = {};
+    orders.forEach((o) => {
+      const d = new Date(o.ordered_at);
+      if (isNaN(d)) return;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const month = d.toLocaleString("en-GB", { month: "short", year: "2-digit" });
+      if (!monthlyMap[key]) monthlyMap[key] = { key, month, revenue: 0, orders: 0 };
+      monthlyMap[key].revenue += Number(o.total_amount || 0);
+      monthlyMap[key].orders += 1;
+    });
+    const mData = Object.values(monthlyMap)
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((m) => ({ ...m, revenue: Math.round((m.revenue + Number.EPSILON) * 100) / 100 }));
 
-  // â”€â”€â”€ Last 14 days daily orders â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const dailyMap = {};
-  const now = new Date();
-  for (let i = 13; i >= 0; i--) {
-    const d = new Date(now); d.setDate(d.getDate() - i);
-    const key = `${d.getMonth() + 1}/${d.getDate()}`;
-    dailyMap[key] = { day: key, orders: 0, revenue: 0 };
-  }
-  orders.forEach(o => {
-    const d = new Date(o.ordered_at);
-    const key = `${d.getMonth() + 1}/${d.getDate()}`;
-    if (dailyMap[key]) {
-      dailyMap[key].orders += 1;
-      dailyMap[key].revenue += Number(o.total_amount || 0);
+    const dMap = {};
+    const now = new Date();
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date(now);
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const day = d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+      dMap[key] = { key, day, orders: 0, revenue: 0 };
     }
-  });
-  const dailyData = Object.values(dailyMap);
-
-  // â”€â”€â”€ Status & Payment Breakdown â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const statusMap = {};
-  const paymentMap = {};
-  orders.forEach(o => {
-    statusMap[o.status] = (statusMap[o.status] || 0) + 1;
-    paymentMap[o.payment_status] = (paymentMap[o.payment_status] || 0) + 1;
-  });
-  const statusBreakdown = Object.entries(statusMap).map(([name, value]) => ({ name, value }));
-  const paymentBreakdown = Object.entries(paymentMap).map(([name, value]) => ({ name, value }));
-
-  // â”€â”€â”€ Store Performance Metrics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const storePerfMap = {};
-  allStores.forEach(s => {
-    storePerfMap[s.id] = { 
-      id: s.id, name: s.name, 
-      todayOrders: 0, todayRev: 0, 
-      weekOrders: 0, weekRev: 0, 
-      monthOrders: 0, monthRev: 0 
-    };
-  });
-
-  const nowDt = new Date();
-  const todayStr = nowDt.toDateString();
-  const oneWeekAgo = new Date(nowDt); oneWeekAgo.setDate(nowDt.getDate() - 7);
-  const oneMonthAgo = new Date(nowDt); oneMonthAgo.setMonth(nowDt.getMonth() - 1);
-
-  orders.forEach(o => {
-    const storeId = o.fulfillment_store; 
-    if (!storeId || !storePerfMap[storeId]) return;
-
-    const d = new Date(o.ordered_at);
-    const isToday = d.toDateString() === todayStr;
-    const isThisWeek = d >= oneWeekAgo;
-    const isThisMonth = d >= oneMonthAgo;
-    const rev = Number(o.total_amount || 0);
-
-    if (isToday) {
-      storePerfMap[storeId].todayOrders += 1;
-      storePerfMap[storeId].todayRev += rev;
-    }
-    if (isThisWeek) {
-      storePerfMap[storeId].weekOrders += 1;
-      storePerfMap[storeId].weekRev += rev;
-    }
-    if (isThisMonth) {
-      storePerfMap[storeId].monthOrders += 1;
-      storePerfMap[storeId].monthRev += rev;
-    }
-  });
-
-  const storePerformanceArray = Object.values(storePerfMap).sort((a,b) => b.monthOrders - a.monthOrders);
-
-  // â”€â”€â”€ Leftover Packs Metrics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const totalLeftoverPacks = leftoverPacks.length;
-  let totalLeftoverPacksAvailable = 0;
-  let totalLeftoverPacksSold = 0;
-  let leftoverPackOrdersCount = 0;
-  let leftoverPackRevenue = 0;
-
-  leftoverPacks.forEach(pack => {
-    totalLeftoverPacksAvailable += Number(pack.stock || 0);
-  });
-
-  const packsByStoreMap = {};
-  const packIdToStore = {};
-  leftoverPacks.forEach(pack => {
-    const storeName = pack.store?.name || pack.store || 'Unknown Store';
-    packIdToStore[pack.id] = storeName;
-    if (!packsByStoreMap[storeName]) {
-      packsByStoreMap[storeName] = { store: storeName, available: 0, sold: 0 };
-    }
-    packsByStoreMap[storeName].available += Number(pack.stock || 0);
-  });
-
-  orders.forEach(o => {
-    let hasLeftoverPack = false;
-    (o.items || []).forEach(item => {
-      if (item.leftover_pack) {
-        const qty = Number(item.quantity || 1);
-        totalLeftoverPacksSold += qty;
-        leftoverPackRevenue += Number(item.unit_price || 0) * qty;
-        hasLeftoverPack = true;
-
-        const packId = typeof item.leftover_pack === 'object' ? item.leftover_pack.id : item.leftover_pack;
-        const storeName = packIdToStore[packId];
-        if (storeName && packsByStoreMap[storeName]) {
-          packsByStoreMap[storeName].sold += qty;
-        }
+    orders.forEach((o) => {
+      const d = new Date(o.ordered_at);
+      if (isNaN(d)) return;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (dMap[key]) {
+        dMap[key].orders += 1;
+        dMap[key].revenue += Number(o.total_amount || 0);
       }
     });
-    if (hasLeftoverPack) leftoverPackOrdersCount++;
-  });
+    const dData = Object.values(dMap).map((x) => ({
+      ...x,
+      revenue: Math.round((x.revenue + Number.EPSILON) * 100) / 100,
+    }));
 
-  const leftoverPacksByStore = Object.values(packsByStoreMap);
+    const stMap = {};
+    const pyMap = {};
+    orders.forEach((o) => {
+      if (o.status) stMap[o.status] = (stMap[o.status] || 0) + 1;
+      if (o.payment_status) pyMap[o.payment_status] = (pyMap[o.payment_status] || 0) + 1;
+    });
+
+    const spMap = {};
+    allStores.forEach((s) => {
+      spMap[s.id] = {
+        id: s.id, name: s.name,
+        todayOrders: 0, todayRev: 0,
+        weekOrders: 0, weekRev: 0,
+        monthOrders: 0, monthRev: 0,
+      };
+    });
+    const todayStr = now.toDateString();
+    const oneWeekAgo = new Date(now); oneWeekAgo.setDate(now.getDate() - 7);
+    const oneMonthAgo = new Date(now); oneMonthAgo.setMonth(now.getMonth() - 1);
+    orders.forEach((o) => {
+      const storeId = o.fulfillment_store;
+      if (!storeId || !spMap[storeId]) return;
+      const d = new Date(o.ordered_at);
+      if (isNaN(d)) return;
+      const rev = Number(o.total_amount || 0);
+      if (d.toDateString() === todayStr) {
+        spMap[storeId].todayOrders += 1;
+        spMap[storeId].todayRev += rev;
+      }
+      if (d >= oneWeekAgo) {
+        spMap[storeId].weekOrders += 1;
+        spMap[storeId].weekRev += rev;
+      }
+      if (d >= oneMonthAgo) {
+        spMap[storeId].monthOrders += 1;
+        spMap[storeId].monthRev += rev;
+      }
+    });
+
+    let avail = 0;
+    const pbsMap = {};
+    const packToStore = {};
+    leftoverPacks.forEach((pack) => {
+      const stName = pack.store?.name || pack.store || "Unassigned";
+      const stock = Number(pack.stock || 0);
+      avail += stock;
+      packToStore[pack.id] = stName;
+      if (!pbsMap[stName]) pbsMap[stName] = { store: stName, available: 0, sold: 0 };
+      pbsMap[stName].available += stock;
+    });
+    let sold = 0;
+    let packOrders = 0;
+    let packRev = 0;
+    orders.forEach((o) => {
+      let hasPack = false;
+      (o.items || []).forEach((it) => {
+        if (it.leftover_pack) {
+          const qty = Number(it.quantity || 1);
+          sold += qty;
+          packRev += Number(it.unit_price || 0) * qty;
+          hasPack = true;
+          const pid = typeof it.leftover_pack === "object" ? it.leftover_pack.id : it.leftover_pack;
+          const stName = packToStore[pid];
+          if (stName && pbsMap[stName]) pbsMap[stName].sold += qty;
+        }
+      });
+      if (hasPack) packOrders += 1;
+    });
+
+    return {
+      monthlyData: mData,
+      dailyData: dData,
+      statusBreakdown: Object.entries(stMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
+      paymentBreakdown: Object.entries(pyMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value),
+      storePerformanceArray: Object.values(spMap).sort((a, b) => b.monthOrders - a.monthOrders),
+      totalLeftoverPacksAvailable: avail,
+      totalLeftoverPacksSold: sold,
+      leftoverPackOrdersCount: packOrders,
+      leftoverPackRevenue: Math.round((packRev + Number.EPSILON) * 100) / 100,
+      leftoverPacksByStore: Object.values(pbsMap),
+    };
+  }, [orders, allStores, leftoverPacks]);
+
+  const maxInvStock = Math.max(1, ...topProducts.map((p) => Number(p.stock || 0)));
+  const totalPackUnits = totalLeftoverPacksAvailable + totalLeftoverPacksSold;
+  const revSpark = dailyData.slice(-10).map((d) => ({ v: d.revenue }));
+  const ordSpark = dailyData.slice(-10).map((d) => ({ v: d.orders }));
 
   if (statsLoading) {
     return (
-      <Container title="Analytics" description="Store performance metrics">
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
-        </div>
-      </Container>
+      <div className="p-4 lg:p-6 min-h-[60vh] flex flex-col items-center justify-center gap-3 bg-[#f8fafc]">
+        <Loader2 className="w-6 h-6 animate-spin text-[#00694C]" />
+        <p className="text-xs font-medium text-slate-500">Loading analytics…</p>
+      </div>
     );
   }
 
   return (
-    <Container title="Analytics" description="Real-time store performance metrics and insights" >
-
-      {/* Date Filter Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 bg-white p-4 rounded-xl shadow-sm border border-slate-100">
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 p-1 bg-slate-50 rounded-lg border border-slate-100 w-full md:w-auto">
-          {[
-            { id: 'ALL_TIME', label: 'All Time' }, 
-            { id: 'THIS_MONTH', label: 'Monthly' }, 
-            { id: 'THIS_WEEK', label: 'Weekly' }, 
-            { id: 'CUSTOM', label: 'Custom Date' }
-          ].map(type => (
-            <button 
-              key={type.id}
-              onClick={() => setFilterType(type.id)}
-              className={`flex-1 sm:flex-none px-2 sm:px-4 py-2 text-[10px] sm:text-xs font-bold rounded-md transition-all cursor-pointer whitespace-nowrap text-center ${filterType === type.id ? 'bg-white text-emerald-600 shadow-sm border border-slate-200/60' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-100/50'}`}
-            >
-              {type.label}
-            </button>
-          ))}
-        </div>
-        
-        {filterType === 'CUSTOM' && (
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 animate-in fade-in slide-in-from-right-4 duration-300 w-full md:w-auto">
-            <div className="flex items-center gap-2 flex-1">
-              <label className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider shrink-0 w-10 sm:w-auto">Start</label>
-              <div className="flex-1">
-                <CustomDatePicker 
-                  value={customRange.start} 
-                  onChange={val => setCustomRange(prev => ({...prev, start: val}))}
-                  placeholder="Start Date"
-                />
-              </div>
-            </div>
-            <span className="text-slate-300 font-medium hidden sm:block">-</span>
-            <div className="flex items-center gap-2 flex-1">
-              <label className="text-[10px] sm:text-xs font-semibold text-slate-500 uppercase tracking-wider shrink-0 w-10 sm:w-auto">End</label>
-              <div className="flex-1">
-                <CustomDatePicker 
-                  value={customRange.end} 
-                  onChange={val => setCustomRange(prev => ({...prev, end: val}))}
-                  placeholder="End Date"
-                  align="right"
-                />
-              </div>
-            </div>
+    <div className="p-3 sm:p-5 lg:p-6 space-y-5 bg-[#f8fafc] min-h-full w-full min-w-0">
+      {/* ── Executive Header & Period Controls ────────────────────────────── */}
+      <motion.div
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className="flex flex-col xl:flex-row xl:items-center justify-between gap-3"
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Analytics</h1>
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[10px] font-bold text-[#00694C] uppercase tracking-wider">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#00694C]" />
+              </span>
+              Real-time
+            </span>
           </div>
-        )}
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Revenue velocity, fulfillment health, store benchmarks, offers, and inventory demand.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap items-center gap-0.5 p-1 bg-slate-200/70 rounded-lg border border-slate-200">
+            {[
+              { id: "ALL_TIME", label: "All Time" },
+              { id: "THIS_MONTH", label: "Monthly" },
+              { id: "THIS_WEEK", label: "Weekly" },
+              { id: "CUSTOM", label: "Custom" },
+            ].map((type) => (
+              <button
+                key={type.id}
+                type="button"
+                onClick={() => setFilterType(type.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                  filterType === type.id
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {type.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-[#00694C]" : "text-slate-500"}`} />
+            Refresh
+          </button>
+        </div>
+      </motion.div>
+
+      {/* Custom Date Range Strip */}
+      {filterType === "CUSTOM" && (
+        <motion.div
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-3 shadow-xs"
+        >
+          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Date Range:</span>
+          <div className="flex items-center gap-2">
+            <CustomDatePicker
+              value={customRange.start}
+              onChange={(val) => setCustomRange((prev) => ({ ...prev, start: val }))}
+              placeholder="Start Date"
+            />
+            <span className="text-slate-400 text-xs">–</span>
+            <CustomDatePicker
+              value={customRange.end}
+              onChange={(val) => setCustomRange((prev) => ({ ...prev, end: val }))}
+              placeholder="End Date"
+              align="right"
+            />
+          </div>
+        </motion.div>
+      )}
+
+      {/* ── Primary KPI Strip (6 Animated Cards) ──────────────────────────── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
+        {[
+          {
+            label: "Total Revenue",
+            value: totalRevenue,
+            prefix: "€",
+            decimals: 2,
+            sub: filterType === "ALL_TIME" ? "delivered cumulative" : "selected window",
+            icon: Euro,
+            iconBg: "bg-emerald-50 text-[#00694C]",
+            accent: BRAND,
+            spark: revSpark,
+          },
+          {
+            label: "Total Orders",
+            value: totalOrders,
+            decimals: 0,
+            sub: `${pendingCount} pending`,
+            icon: ShoppingCart,
+            iconBg: "bg-blue-50 text-blue-600",
+            accent: "#2563eb",
+            href: "/dashboard/orders",
+            spark: ordSpark,
+          },
+          {
+            label: "Avg Order Value",
+            value: avgOrderValue,
+            prefix: "€",
+            decimals: 2,
+            sub: "per order",
+            icon: TrendingUp,
+            iconBg: "bg-indigo-50 text-indigo-600",
+            accent: "#4f46e5",
+          },
+          {
+            label: "Delivery Rate",
+            value: deliveryRate,
+            suffix: "%",
+            decimals: 0,
+            sub: `${deliveredCount} delivered`,
+            icon: CheckCircle2,
+            iconBg: "bg-emerald-50 text-[#00694C]",
+            accent: BRAND,
+          },
+          {
+            label: "Total Users",
+            value: totalUsers,
+            decimals: 0,
+            sub: `${Number(stats?.total_customers || 0)} customers`,
+            icon: Users,
+            iconBg: "bg-slate-100 text-slate-700",
+            accent: "#64748b",
+            href: "/dashboard/users",
+          },
+          {
+            label: "Products Listed",
+            value: totalProducts,
+            decimals: 0,
+            sub: `${activeOffersCount} active offers`,
+            icon: Package,
+            iconBg: "bg-amber-50 text-amber-700",
+            accent: "#d97706",
+            href: "/dashboard/products",
+          },
+        ].map((kpi, idx) => {
+          const Icon = kpi.icon;
+          const body = (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div className={`w-8 h-8 rounded-lg ${kpi.iconBg} flex items-center justify-center shrink-0`}>
+                  <Icon className="w-4 h-4" />
+                </div>
+                {kpi.href && (
+                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#00694C] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+                )}
+              </div>
+              <div className="mt-3 flex items-end justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-slate-500 truncate">{kpi.label}</p>
+                  <p className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mt-0.5 truncate">
+                    <SmoothNumber
+                      value={kpi.value}
+                      prefix={kpi.prefix || ""}
+                      suffix={kpi.suffix || ""}
+                      decimals={kpi.decimals}
+                      duration={1150}
+                      delay={idx * 45}
+                      immediate
+                    />
+                  </p>
+                </div>
+                {kpi.spark && <MiniSparkline data={kpi.spark} color={kpi.accent} />}
+              </div>
+              <p className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500 truncate">{kpi.sub}</p>
+            </>
+          );
+
+          return (
+            <motion.div
+              key={kpi.label}
+              custom={idx}
+              initial="hidden"
+              animate="show"
+              variants={SECTION_VARIANTS}
+              className="min-w-0"
+            >
+              {kpi.href ? (
+                <Link
+                  href={kpi.href}
+                  className="group flex flex-col justify-between h-full bg-white border border-slate-200/90 hover:border-[#00694C]/40 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:shadow-md transition-all no-underline min-w-0"
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className="flex flex-col justify-between h-full bg-white border border-slate-200/90 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0">
+                  {body}
+                </div>
+              )}
+            </motion.div>
+          );
+        })}
       </div>
 
-      {/* KPI Row 1 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiCard label="Total Revenue" value={`€${totalRevenue.toLocaleString()}`} icon={DollarSign} color="emerald" sub="all time" href="/dashboard/analytics" />
-        <KpiCard label="Total Orders" value={totalOrders.toLocaleString()} icon={ShoppingCart} color="blue" sub={`${pendingCount} pending`} href="/dashboard/orders" />
-        <KpiCard label="Avg Order Value" value={`€${avgOrderValue.toLocaleString()}`} icon={TrendingUp} color="indigo" sub="per order" />
-        <KpiCard label="Delivery Rate" value={`${deliveryRate}%`} icon={CheckCircle} color="emerald" sub={`${deliveredCount} delivered`} />
-        <KpiCard label="Total Users" value={totalUsers.toLocaleString()} icon={Users} color="violet" sub={`${stats?.total_customers || 0} customers`} href="/dashboard/users" />
-        <KpiCard label="Products" value={totalProducts.toLocaleString()} icon={Package} color="amber" sub="listed" href="/dashboard/products" />
-      </div>
-
-      {/* Charts Row 1: Revenue + Daily Orders */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-4">
-        <ChartCard title="Monthly Revenue (€)">
-          <div className="h-40">
+      {/* ── Row 1: Monthly Revenue & Monthly Order Volume ─────────────────── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <motion.div
+          custom={1}
+          initial="hidden"
+          animate="show"
+          variants={SECTION_VARIANTS}
+          className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0"
+        >
+          <div className="mb-4">
+            <h3 className="text-sm font-bold text-slate-900">Monthly Revenue (€)</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Chronological revenue progression</p>
+          </div>
+          <SmoothChartViewport immediate delay={0.08} className="h-56">
             {monthlyData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <AreaChart data={monthlyData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                <AreaChart data={monthlyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                   <defs>
-                    <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                    <linearGradient id="analyticsRevFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#00694C" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#00694C" stopOpacity={0.01} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#9ca3af" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="#9ca3af" />
-                  <Tooltip content={<CustomTooltip prefix="€" />} />
-                  <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#10b981" fill="url(#revGrad)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} tickFormatter={(v) => `€${v}`} />
+                  <Tooltip content={<ChartTooltip currency />} />
+                  <Area
+                    type="monotone"
+                    dataKey="revenue"
+                    name="Revenue"
+                    stroke="#00694C"
+                    fill="url(#analyticsRevFill)"
+                    strokeWidth={2.5}
+                    isAnimationActive
+                    animationBegin={CHART_ANIM.begin}
+                    animationDuration={CHART_ANIM.areaDuration}
+                    animationEasing={CHART_ANIM.easing}
+                    activeDot={{ r: 5, fill: "#00694C", stroke: "#fff", strokeWidth: 2 }}
+                  />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-sm text-slate-400">No revenue data yet</div>
+              <div className="flex items-center justify-center h-full text-xs text-slate-400">No revenue data yet</div>
             )}
-          </div>
-        </ChartCard>
+          </SmoothChartViewport>
+        </motion.div>
 
-        <ChartCard title="Monthly Order Volume">
-          <div className="h-40">
+        <motion.div
+          custom={2}
+          initial="hidden"
+          animate="show"
+          variants={SECTION_VARIANTS}
+          className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0"
+        >
+          <div className="mb-4">
+            <h3 className="text-sm font-bold text-slate-900">Monthly Order Volume</h3>
+            <p className="text-xs text-slate-500 mt-0.5">Total orders placed each month</p>
+          </div>
+          <SmoothChartViewport immediate delay={0.14} className="h-56">
             {monthlyData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <BarChart data={monthlyData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} stroke="#9ca3af" />
-                  <YAxis tick={{ fontSize: 11 }} stroke="#9ca3af" allowDecimals={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="orders" name="Orders" fill="#f97316" radius={[4, 4, 0, 0]} />
+                <BarChart data={monthlyData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: "#f1f5f9" }} />
+                  <Bar
+                    dataKey="orders"
+                    name="Orders"
+                    fill="#2563eb"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={42}
+                    isAnimationActive
+                    animationBegin={140}
+                    animationDuration={CHART_ANIM.barDuration}
+                    animationEasing={CHART_ANIM.easing}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-sm text-slate-400">No order data yet</div>
+              <div className="flex items-center justify-center h-full text-xs text-slate-400">No order data yet</div>
             )}
-          </div>
-        </ChartCard>
+          </SmoothChartViewport>
+        </motion.div>
       </div>
 
-      {/* Charts Row 2: Daily trend + Status + Payment */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mt-4">
-        <ChartCard title="Last 14 Days — Daily Orders" className="lg:col-span-1">
-          <div className="h-32">
+      {/* ── Row 2: Daily Trend + Status Donut + Payment Donut ─────────────── */}
+      <motion.div
+        custom={1}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.12 }}
+        variants={SECTION_VARIANTS}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-4"
+      >
+        <div className="lg:col-span-6 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0 flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Last 14 Days Trend</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Daily store momentum</p>
+            </div>
+            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/80">
+              {[
+                { id: "orders", label: "Orders" },
+                { id: "revenue", label: "Revenue (€)" },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setDailyMetric(m.id)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-all ${
+                    dailyMetric === m.id ? "bg-white text-slate-900 shadow-xs" : "text-slate-500"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <SmoothChartViewport className="h-56">
             <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-              <AreaChart data={dailyData} margin={{ top: 4, right: 4, left: -28, bottom: 0 }}>
+              <AreaChart data={dailyData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="dayGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                  <linearGradient id="dailyMetricFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={dailyMetric === "revenue" ? "#00694C" : "#2563eb"} stopOpacity={0.2} />
+                    <stop offset="95%" stopColor={dailyMetric === "revenue" ? "#00694C" : "#2563eb"} stopOpacity={0.01} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                <XAxis dataKey="day" tick={{ fontSize: 9 }} stroke="#9ca3af" interval={3} />
-                <YAxis tick={{ fontSize: 10 }} stroke="#9ca3af" allowDecimals={false} />
-                <Tooltip content={<CustomTooltip />} />
-                <Area type="monotone" dataKey="orders" name="Orders" stroke="#10b981" fill="url(#dayGrad)" strokeWidth={2} dot={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis dataKey="day" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} minTickGap={16} />
+                <YAxis
+                  tick={{ fontSize: 10, fill: "#64748b" }}
+                  axisLine={false}
+                  tickLine={false}
+                  allowDecimals={dailyMetric === "revenue"}
+                />
+                <Tooltip content={<ChartTooltip currency={dailyMetric === "revenue"} />} />
+                <Area
+                  type="monotone"
+                  dataKey={dailyMetric}
+                  name={dailyMetric === "revenue" ? "Revenue" : "Orders"}
+                  stroke={dailyMetric === "revenue" ? "#00694C" : "#2563eb"}
+                  fill="url(#dailyMetricFill)"
+                  strokeWidth={2.25}
+                  isAnimationActive
+                  animationBegin={CHART_ANIM.begin}
+                  animationDuration={CHART_ANIM.areaDuration}
+                  animationEasing={CHART_ANIM.easing}
+                />
               </AreaChart>
             </ResponsiveContainer>
-          </div>
-        </ChartCard>
+          </SmoothChartViewport>
+        </div>
 
-        <ChartCard title="Orders by Status">
-          <div className="h-28">
-            {statusBreakdown.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <PieChart>
-                  <Pie data={statusBreakdown} cx="50%" cy="50%" innerRadius={35} outerRadius={58} dataKey="value" stroke="none">
-                    {statusBreakdown.map((entry, i) => (
-                      <Cell key={i} fill={STATUS_COLORS[entry.name] || PALETTE[i % PALETTE.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={{ fontSize: "11px", borderRadius: "8px" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center mt-1">
-            {statusBreakdown.map(item => (
-              <span key={item.name} className="flex items-center gap-1 text-[10px] text-slate-500">
-                <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: STATUS_COLORS[item.name] || "#999" }} />
-                {item.name} ({item.value})
-              </span>
-            ))}
-          </div>
-        </ChartCard>
+        <div className="lg:col-span-3 min-w-0">
+          <DonutCard
+            title="Orders by Status"
+            subtitle="Fulfillment breakdown"
+            data={statusBreakdown}
+            colorMap={STATUS_COLORS}
+            centerLabel="Orders"
+          />
+        </div>
 
-        <ChartCard title="Payment Status">
-          <div className="h-28">
-            {paymentBreakdown.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <PieChart>
-                  <Pie data={paymentBreakdown} cx="50%" cy="50%" innerRadius={35} outerRadius={58} dataKey="value" stroke="none">
-                    {paymentBreakdown.map((entry, i) => (
-                      <Cell key={i} fill={PAYMENT_COLORS[entry.name] || PALETTE[i % PALETTE.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={{ fontSize: "11px", borderRadius: "8px" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
-            )}
+        <div className="lg:col-span-3 min-w-0">
+          <DonutCard
+            title="Payment Status"
+            subtitle="Collection health"
+            data={paymentBreakdown}
+            colorMap={PAYMENT_COLORS}
+            centerLabel="Orders"
+          />
+        </div>
+      </motion.div>
+
+      {/* ── Row 3: Stores Overview ────────────────────────────────────────── */}
+      <motion.div
+        custom={1}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.12 }}
+        variants={SECTION_VARIANTS}
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4"
+      >
+        <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0">
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#00694C] flex items-center justify-center shrink-0">
+              <Store className="w-4 h-4" />
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">Store Summary</h3>
           </div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 justify-center mt-1">
-            {paymentBreakdown.map(item => (
-              <span key={item.name} className="flex items-center gap-1 text-[10px] text-slate-500">
-                <span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: PAYMENT_COLORS[item.name] || "#999" }} />
-                {item.name} ({item.value})
-              </span>
-            ))}
-          </div>
-        </ChartCard>
-      </div>
-
-
-
-      {/* Stores Overview */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-
-        {/* Store stats */}
-        <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 bg-teal-50 text-teal-600 rounded-lg"><Store className="w-5 h-5" /></div>
-            <h3 className="text-sm font-bold text-slate-800">Store Summary</h3>
-          </div>
-          <div className="space-y-2">
+          <div className="space-y-1">
             {[
-              { label: 'Total Stores', value: allStores.length, color: 'text-slate-800' },
-              { label: 'Active', value: activeStores.length, color: 'text-emerald-600' },
-              { label: 'Inactive', value: inactiveStores.length, color: 'text-slate-400' },
-            ].map(({ label, value, color }) => (
-              <div key={label} className="flex items-center justify-between py-2 border-b border-slate-100 last:border-0">
-                <span className="text-xs font-semibold text-slate-500">{label}</span>
-                <span className={`text-sm font-black ${color}`}>{value}</span>
+              { label: "Total Stores", value: allStores.length, cls: "text-slate-900" },
+              { label: "Active", value: activeStores.length, cls: "text-[#00694C]" },
+              { label: "Inactive", value: inactiveStores.length, cls: "text-slate-400" },
+            ].map(({ label, value, cls }) => (
+              <div key={label} className="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0">
+                <span className="text-xs font-medium text-slate-600">{label}</span>
+                <span className={`text-base font-bold tabular-nums ${cls}`}>
+                  <SmoothNumber value={value} />
+                </span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Feature distribution bar chart */}
-        <ChartCard title="Store Features Distribution">
-          <div className="h-36">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0">
+          <h3 className="text-sm font-bold text-slate-900 mb-3">Store Features Distribution</h3>
+          <SmoothChartViewport className="h-40">
             {featureBreakdown.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                <BarChart data={featureBreakdown} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                  <XAxis dataKey="name" tick={{ fontSize: 9 }} stroke="#9ca3af" />
-                  <YAxis tick={{ fontSize: 10 }} stroke="#9ca3af" allowDecimals={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="value" name="Stores" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <BarChart data={featureBreakdown} margin={{ top: 6, right: 6, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 10, fill: "#64748b" }} allowDecimals={false} axisLine={false} tickLine={false} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: "#f1f5f9" }} />
+                  <Bar
+                    dataKey="value"
+                    name="Stores"
+                    fill="#00694C"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={44}
+                    isAnimationActive
+                    animationBegin={CHART_ANIM.begin}
+                    animationDuration={CHART_ANIM.barDuration}
+                    animationEasing={CHART_ANIM.easing}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
               <div className="flex items-center justify-center h-full text-xs text-slate-400">No stores data</div>
             )}
-          </div>
-        </ChartCard>
+          </SmoothChartViewport>
+        </div>
 
-        {/* Store list */}
-        <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg"><MapPin className="w-5 h-5" /></div>
-            <h3 className="text-sm font-bold text-slate-800">Store Locations</h3>
+        <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] min-w-0">
+          <div className="flex items-center gap-2.5 mb-3">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <MapPin className="w-4 h-4" />
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">Store Locations</h3>
           </div>
-          <div className="space-y-2 max-h-40 overflow-y-auto">
+          <div className="space-y-2 max-h-44 overflow-y-auto db-scroll pr-1">
             {allStores.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-4">No stores yet</p>
-            ) : allStores.map(store => (
-              <div key={store.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50 transition-colors">
-                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${store.is_active ? 'bg-emerald-400' : 'bg-slate-300'}`} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-slate-800 truncate">{store.name}</p>
-                  <p className="text-[10px] text-slate-400 font-medium">{store.city}</p>
+              <p className="text-xs text-slate-400 text-center py-6">No stores yet</p>
+            ) : (
+              allStores.map((store) => (
+                <div key={store.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-50 transition-colors">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${store.is_active ? "bg-[#00694C]" : "bg-slate-300"}`} />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">{store.name}</p>
+                    <p className="text-[11px] text-slate-500 truncate">{store.city || "—"}</p>
+                  </div>
+                  {(store.features || []).slice(0, 1).map((f) => (
+                    <span key={f} className="text-[10px] px-2 py-0.5 bg-emerald-50 text-[#00694C] rounded font-semibold capitalize shrink-0">
+                      {f}
+                    </span>
+                  ))}
                 </div>
-                {(store.features || []).slice(0, 1).map(f => (
-                  <span key={f} className="text-[9px] px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full capitalize font-bold">{f}</span>
-                ))}
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      {/* Store Performance Analytics */}
-      <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden mb-3">
-        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-3 bg-white">
-          <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg"><BarChart2 className="w-5 h-5" /></div>
-          <h3 className="text-sm font-bold text-slate-800">Store Performance Analytics</h3>
+      {/* ── Row 4: Store Performance Analytics ────────────────────────────── */}
+      <motion.div
+        custom={1}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.1 }}
+        variants={SECTION_VARIANTS}
+        className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden min-w-0"
+      >
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <BarChart2 className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Store Performance Analytics</h3>
+            <p className="text-[11px] text-slate-500">Monthly revenue &amp; order benchmarks by branch</p>
+          </div>
         </div>
 
-        <div className="p-3 grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <ChartCard title="Revenue by Store (Month)">
-            <div className="h-40">
+        <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="border border-slate-100 rounded-lg p-3.5 min-w-0">
+            <h4 className="text-xs font-bold text-slate-700 mb-3">Revenue by Store (Month)</h4>
+            <SmoothChartViewport className="h-44">
               {storePerformanceArray.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                  <BarChart data={storePerformanceArray} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#9ca3af" />
-                    <YAxis tick={{ fontSize: 10 }} stroke="#9ca3af" />
-                    <Tooltip content={<CustomTooltip prefix="€" />} />
-                    <Bar dataKey="monthRev" name="Monthly Revenue" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  <BarChart data={storePerformanceArray} margin={{ top: 6, right: 6, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                    <Tooltip content={<ChartTooltip currency />} cursor={{ fill: "#f1f5f9" }} />
+                    <Bar
+                      dataKey="monthRev"
+                      name="Monthly Revenue"
+                      fill="#00694C"
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={48}
+                      isAnimationActive
+                      animationBegin={CHART_ANIM.begin}
+                      animationDuration={CHART_ANIM.barDuration}
+                      animationEasing={CHART_ANIM.easing}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
                 <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
               )}
-            </div>
-          </ChartCard>
+            </SmoothChartViewport>
+          </div>
 
-          <ChartCard title="Orders by Store (Month)">
-            <div className="h-40">
+          <div className="border border-slate-100 rounded-lg p-3.5 min-w-0">
+            <h4 className="text-xs font-bold text-slate-700 mb-3">Orders by Store (Month)</h4>
+            <SmoothChartViewport delay={0.12} className="h-44">
               {storePerformanceArray.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                  <BarChart data={storePerformanceArray} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10 }} stroke="#9ca3af" />
-                    <YAxis tick={{ fontSize: 10 }} stroke="#9ca3af" allowDecimals={false} />
-                    <Tooltip content={<CustomTooltip />} />
-                    <Bar dataKey="monthOrders" name="Monthly Orders" fill="#f97316" radius={[4, 4, 0, 0]} />
+                  <BarChart data={storePerformanceArray} margin={{ top: 6, right: 6, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "#64748b" }} allowDecimals={false} axisLine={false} tickLine={false} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ fill: "#f1f5f9" }} />
+                    <Bar
+                      dataKey="monthOrders"
+                      name="Monthly Orders"
+                      fill="#2563eb"
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={48}
+                      isAnimationActive
+                      animationBegin={140}
+                      animationDuration={CHART_ANIM.barDuration}
+                      animationEasing={CHART_ANIM.easing}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
                 <div className="flex items-center justify-center h-full text-xs text-slate-400">No data</div>
               )}
-            </div>
-          </ChartCard>
+            </SmoothChartViewport>
+          </div>
         </div>
 
-        {/* Detailed Metrics Table */}
-        <div className="px-4 pb-6 overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto border-t border-slate-100">
+          <table className="w-full min-w-[680px] text-xs">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50">
-                <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider rounded-tl-lg rounded-bl-lg">Store Name</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Today Orders</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Week Orders</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Month Orders</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Today Revenue</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Week Revenue</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider rounded-tr-lg rounded-br-lg">Month Revenue</th>
+              <tr className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-semibold text-slate-500">
+                <th className="px-4 py-2.5 text-left">Store Name</th>
+                <th className="px-4 py-2.5 text-right">Today Orders</th>
+                <th className="px-4 py-2.5 text-right">Week Orders</th>
+                <th className="px-4 py-2.5 text-right">Month Orders</th>
+                <th className="px-4 py-2.5 text-right">Today Revenue</th>
+                <th className="px-4 py-2.5 text-right">Week Revenue</th>
+                <th className="px-4 py-2.5 text-right">Month Revenue</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-100">
               {storePerformanceArray.length > 0 ? (
-                storePerformanceArray.map((store, i) => (
-                  <tr key={store.id} className="border-b border-gray-50 last:border-0 hover:bg-slate-50 transition-colors">
+                storePerformanceArray.map((store) => (
+                  <tr key={store.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="px-4 py-3 font-bold text-slate-800">{store.name}</td>
-                    <td className="px-4 py-3 text-right text-slate-600 font-medium">{store.todayOrders}</td>
-                    <td className="px-4 py-3 text-right text-slate-600 font-medium">{store.weekOrders}</td>
-                    <td className="px-4 py-3 text-right text-slate-600 font-medium">{store.monthOrders}</td>
-                    <td className="px-4 py-3 text-right text-emerald-600 font-bold">€{store.todayRev.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right text-emerald-600 font-bold">€{store.weekRev.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right text-emerald-600 font-bold">€{store.monthRev.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right text-slate-600 tabular-nums">{store.todayOrders}</td>
+                    <td className="px-4 py-3 text-right text-slate-600 tabular-nums">{store.weekOrders}</td>
+                    <td className="px-4 py-3 text-right text-slate-800 font-semibold tabular-nums">{store.monthOrders}</td>
+                    <td className="px-4 py-3 text-right text-[#00694C] font-semibold tabular-nums">{fmtCurrency(store.todayRev, 2)}</td>
+                    <td className="px-4 py-3 text-right text-[#00694C] font-semibold tabular-nums">{fmtCurrency(store.weekRev, 2)}</td>
+                    <td className="px-4 py-3 text-right text-[#00694C] font-bold tabular-nums">{fmtCurrency(store.monthRev, 2)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-sm text-slate-400">No store performance data available</td>
+                  <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-400">No store performance data available</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-      </div>
+      </motion.div>
 
-      {/* Offers Analytics */}
-      <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-3 bg-white">
-          <div className="p-2 bg-blue-50 text-blue-600 rounded-lg"><Tag className="w-5 h-5" /></div>
-          <h3 className="text-sm font-bold text-slate-800">Offers Analytics</h3>
-        </div>
+      {/* ── Row 5: Offers & Leftover Packs ────────────────────────────────── */}
+      <motion.div
+        custom={1}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.1 }}
+        variants={SECTION_VARIANTS}
+        className="grid grid-cols-1 xl:grid-cols-12 gap-4"
+      >
+        {/* Offers Analytics */}
+        <div className="xl:col-span-6 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden min-w-0 flex flex-col">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+              <Tag className="w-4 h-4" />
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">Offers Analytics</h3>
+          </div>
 
-        <div className="p-3 grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Metrics summary */}
-          <div className="lg:col-span-1 space-y-3">
+          <div className="p-4 space-y-4 flex-1">
             <div className="grid grid-cols-2 gap-3">
-              <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
-                <p className="text-xs text-blue-600 font-medium">Total Offers</p>
-                <p className="text-2xl font-bold text-blue-700 mt-1">{allOffers.length}</p>
+              <div className="rounded-lg border border-slate-200/80 p-3 bg-slate-50/50">
+                <p className="text-[11px] font-medium text-slate-500">Total Offers</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5"><SmoothNumber value={allOffers.length} /></p>
               </div>
-              <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-3">
-                <p className="text-xs text-emerald-600 font-medium">Active Offers</p>
-                <p className="text-2xl font-bold text-emerald-700 mt-1">{activeOffersCount}</p>
+              <div className="rounded-lg border border-emerald-200/70 p-3 bg-emerald-50/40">
+                <p className="text-[11px] font-medium text-[#00694C]">Active Offers</p>
+                <p className="text-2xl font-bold text-[#00694C] mt-0.5"><SmoothNumber value={activeOffersCount} delay={80} /></p>
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-100 rounded-lg p-3">
-              <div className="flex justify-between items-center mb-2">
-                <p className="text-xs text-slate-500">Active vs Inactive</p>
-                <p className="text-xs font-medium text-slate-700">{allOffers.length} Total Offers</p>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2 mb-2 flex overflow-hidden">
-                <div style={{ width: `${Math.max((activeOffersCount / (allOffers.length || 1)) * 100, 0)}%` }} className="bg-emerald-400"></div>
-                <div style={{ width: `${Math.max((inactiveOffersCount / (allOffers.length || 1)) * 100, 0)}%` }} className="bg-gray-400"></div>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="flex items-center gap-1 text-emerald-600 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span> Active ({activeOffersCount})
-                </span>
-                <span className="flex items-center gap-1 text-slate-500 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-gray-400"></span> Inactive ({inactiveOffersCount})
+            <div>
+              <div className="flex justify-between text-[11px] text-slate-500 mb-1.5">
+                <span>Active ({activeOffersCount}) vs Inactive ({inactiveOffersCount})</span>
+                <span className="font-semibold text-slate-700 tabular-nums">
+                  {allOffers.length > 0 ? Math.round((activeOffersCount / allOffers.length) * 100) : 0}% active
                 </span>
               </div>
+              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
+                <SmoothProgressBar
+                  pct={(activeOffersCount / (allOffers.length || 1)) * 100}
+                  className="bg-[#00694C] h-full"
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Chart by Status */}
-          <div className="lg:col-span-1 min-w-0">
-            <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Offers by Status</h4>
-            <div className="h-32 w-full min-h-[128px]">
-              {offersStatusData.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                  <PieChart>
-                    <Pie data={offersStatusData} cx="50%" cy="50%" innerRadius={35} outerRadius={55} dataKey="value" stroke="none">
-                      {offersStatusData.map((entry, i) => (
-                        <Cell key={i} fill={entry.name === 'Active' ? '#10b981' : '#9ca3af'} />
-                      ))}
-                    </Pie>
-                    <Tooltip contentStyle={{ fontSize: "11px", borderRadius: "8px" }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="flex items-center justify-center h-full text-sm text-slate-400">No offers data found</div>
-              )}
-            </div>
-          </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <SmoothChartViewport className="h-32">
+                {offersStatusData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                    <PieChart>
+                      <Pie
+                        data={offersStatusData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius="60%"
+                        outerRadius="86%"
+                        dataKey="value"
+                        stroke="none"
+                        isAnimationActive
+                        animationBegin={CHART_ANIM.begin}
+                        animationDuration={CHART_ANIM.pieDuration}
+                        animationEasing={CHART_ANIM.easing}
+                      >
+                        {offersStatusData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.name === "ACTIVE" ? "#00694C" : "#94a3b8"} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<ChartTooltip />} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-full text-xs text-slate-400">No offers</div>
+                )}
+              </SmoothChartViewport>
 
-          {/* Recent/Top Offers List */}
-          <div className="lg:col-span-1">
-            <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Top Offers</h4>
-            <div className="space-y-2 max-h-40 overflow-y-auto pr-2">
-              {allOffers.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4">No offers available</p>
-              ) : [...allOffers].sort((a, b) => (b.items?.length || 0) - (a.items?.length || 0)).slice(0, 4).map(offer => (
-                <div key={offer.id || offer.slug} className="flex items-center gap-3 p-2 rounded-lg border border-slate-100 bg-slate-50/50">
-                  {offer.banner_image_url || offer.banner_image ? (
-                    <img src={offer.banner_image_url || offer.banner_image} alt={offer.title} className="w-8 h-8 rounded-md object-cover flex-shrink-0" />
-                  ) : (
-                    <div className="w-8 h-8 rounded-md bg-gray-200 flex items-center justify-center flex-shrink-0">
-                      <Tag className="w-3 h-3 text-slate-400" />
-                    </div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-slate-800 truncate">{offer.title}</p>
-                    <p className="text-[10px] text-slate-500">{offer.items?.length || 0} Products</p>
-                  </div>
-                  <span className={`flex-shrink-0 w-2 h-2 rounded-full ${offer.is_active !== false ? 'bg-emerald-400' : 'bg-gray-400'}`} />
-                </div>
-              ))}
+              <div className="space-y-1.5">
+                {allOffers.length === 0 ? (
+                  <p className="text-xs text-slate-400">No offers available</p>
+                ) : (
+                  [...allOffers]
+                    .sort((a, b) => (b.items?.length || 0) - (a.items?.length || 0))
+                    .slice(0, 3)
+                    .map((offer) => (
+                      <div key={offer.id || offer.slug} className="flex items-center gap-2.5 p-2 rounded-lg border border-slate-100 bg-slate-50/60">
+                        {offer.banner_image_url || offer.banner_image ? (
+                          <img src={offer.banner_image_url || offer.banner_image} alt={offer.title} className="w-7 h-7 rounded object-cover shrink-0" />
+                        ) : (
+                          <div className="w-7 h-7 rounded bg-slate-200 flex items-center justify-center shrink-0">
+                            <Tag className="w-3 h-3 text-slate-400" />
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold text-slate-800 truncate">{offer.title}</p>
+                          <p className="text-[10px] text-slate-500">{offer.items?.length || 0} products</p>
+                        </div>
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${offer.is_active !== false ? "bg-[#00694C]" : "bg-slate-300"}`} />
+                      </div>
+                    ))
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Leftover Packs Analytics */}
-      <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-3 bg-white">
-          <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><Package className="w-5 h-5" /></div>
-          <h3 className="text-sm font-bold text-slate-800">Leftover Packs Analytics</h3>
-        </div>
-
-        <div className="p-3 grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Metrics summary */}
-          <div className="lg:col-span-1 space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-emerald-50 border border-emerald-100 rounded-lg p-3">
-                <p className="text-xs text-emerald-600 font-medium">Total Packs</p>
-                <p className="text-2xl font-bold text-emerald-700 mt-1">{totalLeftoverPacks}</p>
-              </div>
-              <div className="bg-blue-50 border border-blue-100 rounded-lg p-3">
-                <p className="text-xs text-blue-600 font-medium">Pack Revenue</p>
-                <p className="text-2xl font-bold text-blue-700 mt-1">€{leftoverPackRevenue.toLocaleString()}</p>
-              </div>
+        {/* Leftover Packs Analytics */}
+        <div className="xl:col-span-6 bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden min-w-0 flex flex-col">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#00694C] flex items-center justify-center shrink-0">
+              <Package className="w-4 h-4" />
             </div>
-
-            <div className="bg-slate-50 border border-slate-100 rounded-lg p-3">
-              <div className="flex justify-between items-center mb-2">
-                <p className="text-xs text-slate-500">Available vs Sold</p>
-                <p className="text-xs font-medium text-slate-700">{totalLeftoverPacksAvailable + totalLeftoverPacksSold} Total Units</p>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2 mb-2 flex overflow-hidden">
-                <div style={{ width: `${Math.max((totalLeftoverPacksAvailable / (totalLeftoverPacksAvailable + totalLeftoverPacksSold || 1)) * 100, 0)}%` }} className="bg-emerald-400"></div>
-                <div style={{ width: `${Math.max((totalLeftoverPacksSold / (totalLeftoverPacksAvailable + totalLeftoverPacksSold || 1)) * 100, 0)}%` }} className="bg-amber-400"></div>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="flex items-center gap-1 text-emerald-600 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span> Available ({totalLeftoverPacksAvailable})
-                </span>
-                <span className="flex items-center gap-1 text-amber-600 font-medium">
-                  <span className="w-2 h-2 rounded-full bg-amber-400"></span> Sold ({totalLeftoverPacksSold})
-                </span>
-              </div>
-            </div>
-
-            <div className="bg-slate-50 border border-slate-100 rounded-lg p-3">
-              <p className="text-xs text-slate-500 mb-1">Orders with Packs</p>
-              <p className="text-xl font-bold text-slate-800">{leftoverPackOrdersCount}</p>
-            </div>
+            <h3 className="text-sm font-bold text-slate-900">Leftover Packs Analytics</h3>
           </div>
 
-          {/* Chart by Store */}
-          <div className="lg:col-span-2">
-            <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4">Pack Units by Store</h4>
-            <div className="h-48 w-full">
+          <div className="p-4 space-y-4 flex-1">
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-lg border border-slate-200/80 p-3 bg-slate-50/50">
+                <p className="text-[11px] font-medium text-slate-500 truncate">Total Packs</p>
+                <p className="text-xl font-bold text-slate-900 mt-0.5"><SmoothNumber value={leftoverPacks.length} /></p>
+              </div>
+              <div className="rounded-lg border border-emerald-200/70 p-3 bg-emerald-50/40">
+                <p className="text-[11px] font-medium text-[#00694C] truncate">Pack Revenue</p>
+                <p className="text-xl font-bold text-[#00694C] mt-0.5 truncate"><SmoothNumber value={leftoverPackRevenue} prefix="€" delay={60} /></p>
+              </div>
+              <div className="rounded-lg border border-slate-200/80 p-3 bg-slate-50/50">
+                <p className="text-[11px] font-medium text-slate-500 truncate">Pack Orders</p>
+                <p className="text-xl font-bold text-slate-900 mt-0.5"><SmoothNumber value={leftoverPackOrdersCount} delay={120} /></p>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11px] text-slate-500 mb-1.5">
+                <span>Available ({totalLeftoverPacksAvailable}) vs Sold ({totalLeftoverPacksSold})</span>
+                <span className="font-semibold text-slate-700 tabular-nums">{totalPackUnits} total units</span>
+              </div>
+              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
+                <SmoothProgressBar
+                  pct={(totalLeftoverPacksAvailable / (totalPackUnits || 1)) * 100}
+                  className="bg-[#00694C] h-full"
+                />
+                <SmoothProgressBar
+                  pct={(totalLeftoverPacksSold / (totalPackUnits || 1)) * 100}
+                  delay={0.12}
+                  className="bg-amber-500 h-full"
+                />
+              </div>
+            </div>
+
+            <SmoothChartViewport className="h-36">
               {leftoverPacksByStore.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-                  <BarChart data={leftoverPacksByStore} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-                    <XAxis dataKey="store" tick={{ fontSize: 10 }} stroke="#9ca3af" axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10 }} stroke="#9ca3af" allowDecimals={false} axisLine={false} tickLine={false} />
-                    <Tooltip content={<CustomTooltip />} cursor={{ fill: 'transparent' }} />
-                    <Legend wrapperStyle={{ fontSize: '11px', marginTop: '10px' }} />
-                    <Bar dataKey="available" name="Available" stackId="a" fill="#10b981" radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="sold" name="Sold" stackId="a" fill="#fbbf24" radius={[4, 4, 0, 0]} />
+                  <BarChart data={leftoverPacksByStore} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="store" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "#64748b" }} allowDecimals={false} axisLine={false} tickLine={false} />
+                    <Tooltip content={<ChartTooltip />} cursor={{ fill: "#f1f5f9" }} />
+                    <Legend wrapperStyle={{ fontSize: "11px" }} />
+                    <Bar
+                      dataKey="available"
+                      name="Available"
+                      stackId="a"
+                      fill="#00694C"
+                      maxBarSize={56}
+                      isAnimationActive
+                      animationBegin={CHART_ANIM.begin}
+                      animationDuration={CHART_ANIM.barDuration}
+                      animationEasing={CHART_ANIM.easing}
+                    />
+                    <Bar
+                      dataKey="sold"
+                      name="Sold"
+                      stackId="a"
+                      fill="#d97706"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={56}
+                      isAnimationActive
+                      animationBegin={180}
+                      animationDuration={CHART_ANIM.barDuration}
+                      animationEasing={CHART_ANIM.easing}
+                    />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="flex items-center justify-center h-full text-sm text-slate-400">No leftover packs data found</div>
+                <div className="flex items-center justify-center h-full text-xs text-slate-400">No leftover packs data found</div>
               )}
-            </div>
+            </SmoothChartViewport>
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      {/* Top Products */}
-      <div className="bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
-        <div className="px-6 py-5 border-b border-slate-100 flex items-center gap-3">
-          <div className="p-2 bg-slate-100 text-slate-500 rounded-lg"><BarChart2 className="w-5 h-5" /></div>
-          <h3 className="text-sm font-bold text-slate-800">Product Inventory Overview</h3>
+      {/* ── Row 6: Product Inventory Overview ─────────────────────────────── */}
+      <motion.div
+        custom={1}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.08 }}
+        variants={SECTION_VARIANTS}
+        className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden min-w-0"
+      >
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+              <BarChart2 className="w-4 h-4" />
+            </div>
+            <h3 className="text-sm font-bold text-slate-900">Product Inventory Overview</h3>
+          </div>
+          <Link href="/dashboard/products" className="text-xs font-semibold text-[#00694C] hover:underline no-underline">
+            View catalog →
+          </Link>
         </div>
+
         {topProducts.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[560px] text-xs">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50">
-                  {["#", "Product Name", "Price", "Stock", "Status", "Stock Level"].map(h => (
-                    <th key={h} className="px-5 py-3.5 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">{h}</th>
-                  ))}
+                <tr className="border-b border-slate-200/80 bg-slate-50 text-[11px] font-semibold text-slate-500">
+                  <th className="px-4 py-2.5 text-left w-10">#</th>
+                  <th className="px-4 py-2.5 text-left">Product Name</th>
+                  <th className="px-4 py-2.5 text-right">Price</th>
+                  <th className="px-4 py-2.5 text-right">Stock</th>
+                  <th className="px-4 py-2.5 text-left">Status</th>
+                  <th className="px-4 py-2.5 text-left w-36">Stock Level</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {topProducts.map((product, i) => {
-                  const maxStock = Math.max(...topProducts.map(p => Number(p.stock || 0)), 1);
-                  const stockPct = Math.min(100, (Number(product.stock || 0) / maxStock) * 100);
-                  const stockColor = stockPct > 60 ? "#10b981" : stockPct > 25 ? "#f59e0b" : "#ef4444";
+                  const stockVal = Number(product.stock || 0);
+                  const stockPct = Math.min(100, (stockVal / maxInvStock) * 100);
+                  const stockColor = stockPct > 60 ? "#00694C" : stockPct > 25 ? "#d97706" : "#dc2626";
                   return (
-                    <tr key={product.id || i} className="border-b border-gray-50 last:border-0 hover:bg-slate-50 transition-colors">
-                      <td className="px-4 py-2.5 text-xs text-slate-400">{i + 1}</td>
-                      <td className="px-4 py-2.5 font-medium text-slate-800 max-w-[200px] truncate">{product.name}</td>
-                      <td className="px-4 py-2.5 text-slate-700">€{Number(product.price || 0).toLocaleString()}</td>
-                      <td className="px-4 py-2.5 text-slate-700 font-medium">{product.stock ?? "â€”"}</td>
+                    <tr key={product.id || i} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-4 py-2.5 text-slate-400 tabular-nums">{i + 1}</td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-800 max-w-[220px] truncate">{product.name}</td>
+                      <td className="px-4 py-2.5 text-right text-slate-700 tabular-nums">{fmtCurrency(product.price, 2)}</td>
+                      <td className="px-4 py-2.5 text-right text-slate-900 font-semibold tabular-nums">{product.stock ?? "—"}</td>
                       <td className="px-4 py-2.5">
-                        <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${product.is_active !== false ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          product.is_active !== false
+                            ? "bg-emerald-50 text-[#00694C] border-emerald-200"
+                            : "bg-slate-100 text-slate-500 border-slate-200"
+                        }`}>
                           {product.is_active !== false ? "Active" : "Inactive"}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 w-32">
-                        <div className="w-full bg-slate-100 h-1.5 rounded-full">
-                          <div className="h-1.5 rounded-full transition-all" style={{ width: `${stockPct}%`, backgroundColor: stockColor }} />
+                      <td className="px-4 py-2.5">
+                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                          <SmoothProgressBar
+                            pct={stockVal > 0 ? Math.max(4, stockPct) : 0}
+                            color={stockColor}
+                            delay={Math.min(i * 0.035, 0.28)}
+                            duration={0.85}
+                            className="h-full rounded-full"
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1232,12 +1331,19 @@ export default function AnalyticsPage() {
             </table>
           </div>
         ) : (
-          <div className="px-4 py-8 text-center text-sm text-slate-400">No products data available</div>
+          <div className="px-4 py-10 text-center text-xs text-slate-400">No products data available</div>
         )}
-      </div>
+      </motion.div>
 
-      {/* Stock Report & Top Ordered Products Section */}
-      <div className="pt-2">
+      {/* ── Stock Report & Top Ordered Products Section ───────────────────── */}
+      <motion.div
+        custom={1}
+        initial="hidden"
+        whileInView="show"
+        viewport={{ once: true, amount: 0.05 }}
+        variants={SECTION_VARIANTS}
+        className="pt-1"
+      >
         <StockReportPanel
           orders={allOrders}
           stores={allStores}
@@ -1245,8 +1351,7 @@ export default function AnalyticsPage() {
           title="Stock Management & Demand Breakdown"
           subtitle="Inventory health, product velocity, customer segments, category share, and exportable reports"
         />
-      </div>
-
-    </Container>
+      </motion.div>
+    </div>
   );
 }

@@ -16,6 +16,9 @@ import {
   productsService, ordersService, categoriesService, storesService,
 } from "@/app/dashboard/_lib/services";
 import CustomDatePicker from "@/app/dashboard/_components/CustomDatePicker";
+import {
+  SmoothNumber, SmoothChartViewport, CHART_ANIM,
+} from "@/app/dashboard/_components/SmoothViz";
 
 const LOW_STOCK_THRESHOLD = 10;
 const PAGE_SIZE = 15;
@@ -380,7 +383,7 @@ function PieWithBreakdown({ data, valueFormatter = (v) => Number(v).toLocaleStri
   }
   return (
     <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center min-h-[220px]">
-      <div className="sm:col-span-5 h-[196px] min-w-0">
+      <SmoothChartViewport className="sm:col-span-5 h-[196px]">
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           <PieChart>
             <Pie
@@ -393,6 +396,10 @@ function PieWithBreakdown({ data, valueFormatter = (v) => Number(v).toLocaleStri
               outerRadius={outerRadius}
               paddingAngle={1.5}
               strokeWidth={0}
+              isAnimationActive
+              animationBegin={CHART_ANIM.begin}
+              animationDuration={CHART_ANIM.pieDuration}
+              animationEasing={CHART_ANIM.easing}
             >
               {data.map((entry, idx) => (
                 <Cell key={idx} fill={entry.color} />
@@ -404,7 +411,7 @@ function PieWithBreakdown({ data, valueFormatter = (v) => Number(v).toLocaleStri
             />
           </PieChart>
         </ResponsiveContainer>
-      </div>
+      </SmoothChartViewport>
       <div className="sm:col-span-7 space-y-1.5 max-h-[210px] overflow-y-auto pr-1">
         {data.map((item) => {
           const pct = ((Number(item.value) / total) * 100).toFixed(1);
@@ -1523,13 +1530,13 @@ export default function StockReportPanel({
         <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
           <div className="p-3.5">
             <p className="text-[11px] font-medium text-slate-500">Catalog SKUs</p>
-            <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5">{stockSummary.total.toLocaleString()}</p>
+            <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5"><SmoothNumber value={stockSummary.total} /></p>
             <p className="text-[11px] text-slate-400 mt-0.5">{stockSummary.active} active</p>
           </div>
           <div className="p-3.5">
             <p className="text-[11px] font-medium text-slate-500">In Stock</p>
             <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5">
-              {(stockSummary.inStock + stockSummary.unlimited).toLocaleString()}
+              <SmoothNumber value={stockSummary.inStock + stockSummary.unlimited} delay={40} />
             </p>
             <p className="text-[11px] text-emerald-700 mt-0.5">
               {stockSummary.total > 0 ? `${Math.round(((stockSummary.inStock + stockSummary.unlimited) / stockSummary.total) * 100)}% available` : "—"}
@@ -1538,30 +1545,30 @@ export default function StockReportPanel({
           <div className="p-3.5">
             <p className="text-[11px] font-medium text-slate-500">Low / Out</p>
             <p className="text-xl font-semibold tabular-nums mt-0.5 text-slate-900">
-              <span className={stockSummary.low > 0 ? "text-amber-600" : ""}>{stockSummary.low}</span>
+              <span className={stockSummary.low > 0 ? "text-amber-600" : ""}><SmoothNumber value={stockSummary.low} delay={80} /></span>
               <span className="text-slate-300 mx-1">/</span>
-              <span className={stockSummary.out > 0 ? "text-red-600" : ""}>{stockSummary.out}</span>
+              <span className={stockSummary.out > 0 ? "text-red-600" : ""}><SmoothNumber value={stockSummary.out} delay={100} /></span>
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">Threshold ≤ {LOW_STOCK_THRESHOLD}</p>
           </div>
           <div className="p-3.5">
             <p className="text-[11px] font-medium text-slate-500">Stock Value</p>
             <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5">
-              €{Math.round(stockSummary.totalFiniteValue).toLocaleString()}
+              <SmoothNumber value={Math.round(stockSummary.totalFiniteValue)} prefix="€" delay={120} />
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">{stockSummary.totalFiniteUnits.toLocaleString()} finite units</p>
           </div>
           <div className="p-3.5">
             <p className="text-[11px] font-medium text-slate-500">Units Ordered</p>
             <p className="text-xl font-semibold text-[#00694C] tabular-nums mt-0.5">
-              {analytics.totalUnitsOrdered.toLocaleString()}
+              <SmoothNumber value={analytics.totalUnitsOrdered} delay={160} />
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">{analytics.activeOrderCount} orders</p>
           </div>
           <div className="p-3.5">
             <p className="text-[11px] font-medium text-slate-500">Period Revenue</p>
             <p className="text-xl font-semibold text-slate-900 tabular-nums mt-0.5">
-              €{Math.round(analytics.totalPeriodRevenue).toLocaleString()}
+              <SmoothNumber value={Math.round(analytics.totalPeriodRevenue)} prefix="€" delay={200} />
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">Excl. cancelled</p>
           </div>
@@ -1609,7 +1616,7 @@ export default function StockReportPanel({
           }
           subtitle={`Combined units ordered (bars) and revenue € (line) · ${periodLabel}`}
         >
-          <div className="h-[260px] w-full">
+          <SmoothChartViewport className="h-[260px]">
             {analytics.trendData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <ComposedChart data={analytics.trendData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
@@ -1619,14 +1626,38 @@ export default function StockReportPanel({
                   <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: "#2563eb" }} axisLine={false} tickLine={false} tickFormatter={fmtCompactMoney} />
                   <Tooltip content={<ReportTooltip currencyKeys={["revenue"]} />} />
                   <Legend wrapperStyle={{ fontSize: "11px" }} />
-                  <Bar yAxisId="left" dataKey="units" name="Units Ordered" fill={COLORS.primary} radius={[3, 3, 0, 0]} maxBarSize={24} />
-                  <Line yAxisId="right" type="monotone" dataKey="revenue" name="Revenue (€)" stroke={COLORS.blue} strokeWidth={2} dot={{ r: 2.5, fill: COLORS.blue }} activeDot={{ r: 4 }} />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="units"
+                    name="Units Ordered"
+                    fill={COLORS.primary}
+                    radius={[3, 3, 0, 0]}
+                    maxBarSize={24}
+                    isAnimationActive
+                    animationBegin={CHART_ANIM.begin}
+                    animationDuration={CHART_ANIM.barDuration}
+                    animationEasing={CHART_ANIM.easing}
+                  />
+                  <Line
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey="revenue"
+                    name="Revenue (€)"
+                    stroke={COLORS.blue}
+                    strokeWidth={2}
+                    dot={{ r: 2.5, fill: COLORS.blue }}
+                    activeDot={{ r: 4 }}
+                    isAnimationActive
+                    animationBegin={180}
+                    animationDuration={CHART_ANIM.lineDuration}
+                    animationEasing={CHART_ANIM.easing}
+                  />
                 </ComposedChart>
               </ResponsiveContainer>
             ) : (
               <div className="h-full flex items-center justify-center text-xs text-slate-400">No trend data for selected range</div>
             )}
-          </div>
+          </SmoothChartViewport>
         </PanelCard>
 
         <PanelCard
@@ -1659,7 +1690,7 @@ export default function StockReportPanel({
             />
           }
         >
-          <div className="h-[270px] w-full">
+          <SmoothChartViewport className="h-[270px]">
             {isLoading ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-400">Loading data…</div>
             ) : topChartData.length > 0 ? (
@@ -1688,6 +1719,10 @@ export default function StockReportPanel({
                     fill={COLORS.primary}
                     radius={[0, 3, 3, 0]}
                     maxBarSize={20}
+                    isAnimationActive
+                    animationBegin={CHART_ANIM.begin}
+                    animationDuration={CHART_ANIM.barDuration}
+                    animationEasing={CHART_ANIM.easing}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -1705,7 +1740,7 @@ export default function StockReportPanel({
                 )}
               </div>
             )}
-          </div>
+          </SmoothChartViewport>
         </PanelCard>
 
         <PanelCard
@@ -1749,7 +1784,7 @@ export default function StockReportPanel({
             />
           }
         >
-          <div className="h-[260px] w-full">
+          <SmoothChartViewport className="h-[260px]">
             {categoryChartData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                 <BarChart data={categoryChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
@@ -1760,14 +1795,14 @@ export default function StockReportPanel({
                   <Legend wrapperStyle={{ fontSize: "11px" }} />
                   {categoryBarMetric === "stock_vs_demand" ? (
                     <>
-                      <Bar dataKey="retailStock" name="Retail Stock" fill={COLORS.slate} radius={[3, 3, 0, 0]} maxBarSize={26} />
-                      <Bar dataKey="orderedUnits" name="Ordered Units" fill={COLORS.primary} radius={[3, 3, 0, 0]} maxBarSize={26} />
+                      <Bar dataKey="retailStock" name="Retail Stock" fill={COLORS.slate} radius={[3, 3, 0, 0]} maxBarSize={26} isAnimationActive animationBegin={CHART_ANIM.begin} animationDuration={CHART_ANIM.barDuration} animationEasing={CHART_ANIM.easing} />
+                      <Bar dataKey="orderedUnits" name="Ordered Units" fill={COLORS.primary} radius={[3, 3, 0, 0]} maxBarSize={26} isAnimationActive animationBegin={160} animationDuration={CHART_ANIM.barDuration} animationEasing={CHART_ANIM.easing} />
                     </>
                   ) : (
                     <>
-                      <Bar dataKey="retailStock" name="Retail Stock" stackId="ch" fill={COLORS.primary} maxBarSize={32} />
-                      <Bar dataKey="wholesaleStock" name="Internal WS" stackId="ch" fill={COLORS.blue} maxBarSize={32} />
-                      <Bar dataKey="restaurantStock" name="External WS" stackId="ch" fill={COLORS.amber} radius={[3, 3, 0, 0]} maxBarSize={32} />
+                      <Bar dataKey="retailStock" name="Retail Stock" stackId="ch" fill={COLORS.primary} maxBarSize={32} isAnimationActive animationBegin={CHART_ANIM.begin} animationDuration={CHART_ANIM.barDuration} animationEasing={CHART_ANIM.easing} />
+                      <Bar dataKey="wholesaleStock" name="Internal WS" stackId="ch" fill={COLORS.blue} maxBarSize={32} isAnimationActive animationBegin={150} animationDuration={CHART_ANIM.barDuration} animationEasing={CHART_ANIM.easing} />
+                      <Bar dataKey="restaurantStock" name="External WS" stackId="ch" fill={COLORS.amber} radius={[3, 3, 0, 0]} maxBarSize={32} isAnimationActive animationBegin={220} animationDuration={CHART_ANIM.barDuration} animationEasing={CHART_ANIM.easing} />
                     </>
                   )}
                 </BarChart>
@@ -1775,7 +1810,7 @@ export default function StockReportPanel({
             ) : (
               <div className="h-full flex items-center justify-center text-xs text-slate-400">No category data available</div>
             )}
-          </div>
+          </SmoothChartViewport>
         </PanelCard>
 
         <PanelCard
@@ -1809,7 +1844,7 @@ export default function StockReportPanel({
             />
           }
         >
-          <div className="h-[220px] w-full">
+          <SmoothChartViewport className="h-[220px]">
             <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
               <BarChart data={sortedStoreChartData} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
@@ -1836,10 +1871,14 @@ export default function StockReportPanel({
                   fill={storeMetric === "revenue" ? COLORS.blue : COLORS.teal}
                   radius={[3, 3, 0, 0]}
                   maxBarSize={36}
+                  isAnimationActive
+                  animationBegin={CHART_ANIM.begin}
+                  animationDuration={CHART_ANIM.barDuration}
+                  animationEasing={CHART_ANIM.easing}
                 />
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </SmoothChartViewport>
         </PanelCard>
       )}
 

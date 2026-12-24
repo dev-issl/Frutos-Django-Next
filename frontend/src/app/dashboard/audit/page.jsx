@@ -1,15 +1,306 @@
 "use client";
 
-import { useState, useMemo, Fragment } from "react";
+import { useState, useMemo, useEffect, useRef, Fragment } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import * as XLSX from "xlsx";
 import {
-  Search, Download, ChevronDown, ChevronRight, RefreshCw,
-  ArrowRight, RotateCcw, Loader2, ShieldCheck,
+  Search, Download, ChevronDown, ChevronRight, ChevronLeft, RefreshCw,
+  ArrowRight, RotateCcw, Loader2, ShieldCheck, Check, Calendar,
 } from "lucide-react";
 import Container from "@/app/dashboard/_components/Container";
 import api from "@/app/dashboard/_lib/api";
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const WEEK_DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+function parseYMD(str) {
+  if (!str || typeof str !== "string") return null;
+  const parts = str.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  return { y: parts[0], m: parts[1] - 1, d: parts[2] };
+}
+
+function makeYMD(y, m, d) {
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function fmtDateLabel(ymd) {
+  const p = parseYMD(ymd);
+  if (!p) return "";
+  return `${String(p.d).padStart(2, "0")}/${String(p.m + 1).padStart(2, "0")}/${p.y}`;
+}
+
+function FilterSelect({ value, onChange, options, placeholder = "Select...", align = "left", className = "" }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    function handleOutside(e) {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    }
+    function handleKey(e) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, []);
+
+  const selected = options.find((o) => String(o.value) === String(value));
+
+  return (
+    <div ref={ref} className={`relative ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border bg-white transition-all cursor-pointer text-left ${
+          open
+            ? "border-[#00694C] ring-2 ring-[#00694C]/15 text-slate-900 shadow-xs"
+            : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/60 text-slate-700"
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          {selected?.dot && <span className={`w-2 h-2 rounded-full shrink-0 ${selected.dot}`} />}
+          <span className="truncate">{selected?.label || placeholder}</span>
+        </span>
+        <ChevronDown
+          size={14}
+          className={`text-slate-400 shrink-0 transition-transform duration-150 ${open ? "rotate-180 text-[#00694C]" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          className={`absolute top-[calc(100%+6px)] z-50 w-full min-w-[215px] max-w-[calc(100vw-2rem)] bg-white border border-slate-200/90 rounded-xl shadow-xl shadow-slate-900/10 p-1.5 space-y-0.5 max-h-72 overflow-y-auto ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
+          {options.map((opt) => {
+            const isSelected = String(opt.value) === String(value);
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-lg text-xs text-left transition-colors cursor-pointer ${
+                  isSelected
+                    ? "bg-emerald-50 text-[#00694C] font-semibold"
+                    : "text-slate-700 hover:bg-slate-50 font-medium"
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {opt.dot && <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dot}`} />}
+                  <span className="truncate">{opt.label}</span>
+                </span>
+                {isSelected && <Check size={13} className="text-[#00694C] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InlineDatePicker({ value, onChange, placeholder = "DD/MM/YYYY", align = "left", rangeStart = null, rangeEnd = null }) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState(() => {
+    const p = parseYMD(value);
+    if (p) return { y: p.y, m: p.m };
+    const now = new Date();
+    return { y: now.getFullYear(), m: now.getMonth() };
+  });
+  const ref = useRef(null);
+
+  useEffect(() => {
+    function handleOutside(e) {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    }
+    function handleKey(e) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, []);
+
+  const handleToggle = () => {
+    if (!open) {
+      const p = parseYMD(value);
+      if (p) setView({ y: p.y, m: p.m });
+    }
+    setOpen((v) => !v);
+  };
+
+  const now = new Date();
+  const todayStr = makeYMD(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysInMonth = new Date(view.y, view.m + 1, 0).getDate();
+  const firstDayOffset = (new Date(view.y, view.m, 1).getDay() + 6) % 7;
+
+  const prevMonth = () => setView((cur) => (cur.m === 0 ? { y: cur.y - 1, m: 11 } : { y: cur.y, m: cur.m - 1 }));
+  const nextMonth = () => setView((cur) => (cur.m === 11 ? { y: cur.y + 1, m: 0 } : { y: cur.y, m: cur.m + 1 }));
+
+  const pick = (val) => {
+    onChange(val);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={ref} className="relative flex-1 min-w-0">
+      <button
+        type="button"
+        onClick={handleToggle}
+        className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border bg-white transition-all cursor-pointer tabular-nums ${
+          open
+            ? "border-[#00694C] ring-2 ring-[#00694C]/15 text-slate-900 shadow-xs"
+            : "border-slate-200 hover:border-slate-300 hover:bg-slate-50/60"
+        }`}
+      >
+        <span className={`truncate ${value ? "text-slate-700" : "text-slate-400"}`}>
+          {value ? fmtDateLabel(value) : placeholder}
+        </span>
+        <Calendar size={13} className={`shrink-0 ${open ? "text-[#00694C]" : "text-slate-400"}`} />
+      </button>
+
+      {open && (
+        <div
+          className={`absolute top-[calc(100%+6px)] z-50 w-[264px] max-w-[calc(100vw-2rem)] bg-white border border-slate-200/90 rounded-xl shadow-xl shadow-slate-900/10 p-3 ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
+          <div className="flex items-center justify-between mb-2.5">
+            <button
+              type="button"
+              onClick={prevMonth}
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+              aria-label="Previous month"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <div className="text-xs font-bold text-slate-800">
+              {MONTH_NAMES[view.m]} {view.y}
+            </div>
+            <button
+              type="button"
+              onClick={nextMonth}
+              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+              aria-label="Next month"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-0.5 mb-1">
+            {WEEK_DAYS.map((wd) => (
+              <div key={wd} className="text-[10px] font-bold text-center text-slate-400 uppercase py-1">
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-0.5">
+            {Array.from({ length: firstDayOffset }).map((_, i) => (
+              <div key={`e-${i}`} className="h-8" />
+            ))}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
+              const day = i + 1;
+              const ymd = makeYMD(view.y, view.m, day);
+              const isSelected = ymd === value;
+              const isToday = ymd === todayStr;
+              const inRange =
+                rangeStart && rangeEnd && ymd >= rangeStart && ymd <= rangeEnd && rangeStart !== rangeEnd;
+              return (
+                <button
+                  key={ymd}
+                  type="button"
+                  onClick={() => pick(ymd)}
+                  className={`h-8 w-full rounded-lg flex items-center justify-center text-xs tabular-nums transition-colors cursor-pointer ${
+                    isSelected
+                      ? "bg-[#00694C] text-white font-bold shadow-xs"
+                      : inRange
+                        ? "bg-emerald-50 text-[#00694C] font-semibold hover:bg-emerald-100"
+                        : isToday
+                          ? "bg-slate-100 text-[#00694C] font-bold ring-1 ring-[#00694C]/30 hover:bg-emerald-50"
+                          : "text-slate-700 font-medium hover:bg-slate-100"
+                  }`}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => pick(todayStr)}
+              className="px-2 py-1 text-[11px] font-semibold text-[#00694C] hover:bg-emerald-50 rounded-md cursor-pointer"
+            >
+              Today
+            </button>
+            <div className="flex items-center gap-1">
+              {value && (
+                <button
+                  type="button"
+                  onClick={() => pick("")}
+                  className="px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 rounded-md cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ACTION_OPTIONS = [
+  { value: "ALL", label: "All Actions" },
+  { value: "WHOLESALE_FULFILLMENT_EDIT", label: "WS Fulfillment Edit", dot: "bg-emerald-600" },
+  { value: "ITEM_ADDED", label: "Item Added", dot: "bg-blue-500" },
+  { value: "ITEM_REMOVED", label: "Item Removed", dot: "bg-rose-500" },
+  { value: "ORDER_STATUS_CHANGE", label: "Order Status Change", dot: "bg-slate-500" },
+  { value: "CUSTOMER_ITEM_EDIT", label: "Customer Edit", dot: "bg-amber-500" },
+  { value: "ORDER_DELETED", label: "Moved to Trash", dot: "bg-orange-500" },
+  { value: "ORDER_RESTORED", label: "Restored from Trash", dot: "bg-emerald-500" },
+  { value: "ORDER_PERMANENT_DELETE", label: "Permanent Delete", dot: "bg-red-600" },
+];
+
+const ROLE_OPTIONS = [
+  { value: "ALL", label: "All Roles" },
+  { value: "ADMIN", label: "Admin", dot: "bg-slate-900" },
+  { value: "STAFF", label: "Staff", dot: "bg-blue-600" },
+  { value: "WHOLESALER", label: "Internal Wholesale", dot: "bg-emerald-600" },
+  { value: "RESTAURANT", label: "External Wholesale", dot: "bg-amber-500" },
+  { value: "CUSTOMER", label: "Customer", dot: "bg-slate-400" },
+];
 
 const ACTION_META = {
   WHOLESALE_FULFILLMENT_EDIT: { label: "WS Fulfillment Edit", cls: "bg-emerald-50 text-[#00694C] border-emerald-200" },
@@ -149,69 +440,63 @@ export default function AuditLogPage() {
         </div>
 
         {/* Filter Bar */}
-        <div className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
+        <div className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
           <div className="relative lg:col-span-4">
-            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               placeholder="Search order #, product, staff name, email..."
-              className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-md border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#00694C] focus:border-[#00694C]"
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#00694C]/15 focus:border-[#00694C] transition-all"
             />
           </div>
 
-          <select
+          <FilterSelect
             value={actionFilter}
-            onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}
-            className="lg:col-span-3 px-2.5 py-1.5 text-xs rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-[#00694C]"
-          >
-            <option value="ALL">All Actions</option>
-            <option value="WHOLESALE_FULFILLMENT_EDIT">WS Fulfillment Edit</option>
-            <option value="ITEM_ADDED">Item Added</option>
-            <option value="ITEM_REMOVED">Item Removed</option>
-            <option value="ORDER_STATUS_CHANGE">Order Status Change</option>
-            <option value="CUSTOMER_ITEM_EDIT">Customer Edit</option>
-            <option value="ORDER_DELETED">Moved to Trash</option>
-            <option value="ORDER_RESTORED">Restored from Trash</option>
-            <option value="ORDER_PERMANENT_DELETE">Permanent Delete</option>
-          </select>
+            onChange={(val) => { setActionFilter(val); setPage(1); }}
+            options={ACTION_OPTIONS}
+            className="lg:col-span-3"
+          />
 
-          <select
+          <FilterSelect
             value={roleFilter}
-            onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}
-            className="lg:col-span-2 px-2.5 py-1.5 text-xs rounded-md border border-slate-200 bg-white text-slate-700 focus:outline-none focus:border-[#00694C]"
-          >
-            <option value="ALL">All Roles</option>
-            <option value="ADMIN">Admin</option>
-            <option value="STAFF">Staff</option>
-            <option value="WHOLESALER">Internal Wholesale</option>
-            <option value="RESTAURANT">External Wholesale</option>
-            <option value="CUSTOMER">Customer</option>
-          </select>
+            onChange={(val) => { setRoleFilter(val); setPage(1); }}
+            options={ROLE_OPTIONS}
+            className="lg:col-span-2"
+          />
 
           <div className="lg:col-span-3 flex items-center gap-1.5">
-            <input
-              type="date"
+            <InlineDatePicker
               value={dateFrom}
-              onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
-              className="flex-1 min-w-0 px-2 py-1.5 text-xs rounded-md border border-slate-200 text-slate-700"
-              title="From date"
+              onChange={(val) => {
+                setDateFrom(val);
+                if (val && dateTo && val > dateTo) setDateTo(val);
+                setPage(1);
+              }}
+              placeholder="From"
+              rangeStart={dateFrom || null}
+              rangeEnd={dateTo || null}
             />
-            <span className="text-slate-400 text-xs">–</span>
-            <input
-              type="date"
+            <span className="text-slate-400 text-xs shrink-0">–</span>
+            <InlineDatePicker
               value={dateTo}
-              onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
-              className="flex-1 min-w-0 px-2 py-1.5 text-xs rounded-md border border-slate-200 text-slate-700"
-              title="To date"
+              onChange={(val) => {
+                setDateTo(val);
+                if (val && dateFrom && val < dateFrom) setDateFrom(val);
+                setPage(1);
+              }}
+              placeholder="To"
+              align="right"
+              rangeStart={dateFrom || null}
+              rangeEnd={dateTo || null}
             />
             {hasFilters && (
               <button
                 type="button"
                 onClick={resetFilters}
                 title="Reset filters"
-                className="p-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 cursor-pointer shrink-0 transition-colors"
               >
                 <RotateCcw size={13} />
               </button>

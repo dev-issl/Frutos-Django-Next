@@ -5,7 +5,7 @@ import { Loader2, AlertCircle, Eye, EyeOff, Image as ImageIcon } from "lucide-re
 import SearchableSelect from "./SearchableSelect";
 // Trigger HMR
 
-export default function FormModal({ fields, initialValues = {}, onSubmit, submitLabel = "Save", loading: externalLoading }) {
+export default function FormModal({ fields, initialValues = {}, onSubmit, onCancel, submitLabel = "Save", loading: externalLoading }) {
   const [values, setValues] = useState(initialValues);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -48,7 +48,7 @@ export default function FormModal({ fields, initialValues = {}, onSubmit, submit
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
         {fields.map((field) => {
-          const isFullWidth = field.type === "textarea" || field.type === "file";
+          const isFullWidth = field.fullWidth || field.type === "textarea" || field.type === "file";
           
           return (
             <div key={field.key} className={isFullWidth ? "sm:col-span-2" : ""}>
@@ -148,7 +148,17 @@ export default function FormModal({ fields, initialValues = {}, onSubmit, submit
         })}
       </div>
 
-      <div className="flex justify-end pt-2 border-t border-slate-100">
+      <div className="flex items-center justify-end gap-2.5 pt-4 mt-1 border-t border-slate-100">
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isLoading}
+            className="px-4 py-2.5 text-sm font-semibold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+        )}
         <button
           type="submit"
           disabled={isLoading}

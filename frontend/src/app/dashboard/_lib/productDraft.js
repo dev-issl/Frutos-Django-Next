@@ -192,7 +192,11 @@ export function hasProductDraftContent(snapshot) {
   if (form.nutrition_serving_size && String(form.nutrition_serving_size).trim() !== "" && form.nutrition_serving_size !== "per 100g") {
     return true;
   }
-  if (form.is_unlimited_stock || form.is_unlimited_wholesale_stock || form.is_unlimited_restaurant_stock) {
+  if (
+    form.is_unlimited_stock === false ||
+    form.is_unlimited_wholesale_stock === false ||
+    form.is_unlimited_restaurant_stock === false
+  ) {
     return true;
   }
   if ((form.colors && form.colors.length > 0) || (form.sizes && form.sizes.length > 0)) {
