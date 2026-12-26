@@ -2550,7 +2550,16 @@ class OrderViewSet(viewsets.ModelViewSet):
             order._cart_items = cart_items_for_id
             order.save()
 
-            # Create order items
+            # Create order items (with tier-aware DisplayUnit sub-unit pricing)
+            from decimal import Decimal, ROUND_HALF_UP
+            resolved_any_display_unit = False
+            computed_items_subtotal = Decimal('0.00')
+            ws_user_type = (
+                str(getattr(request.user, 'user_type', '') or '').upper()
+                if (is_wholesale_user and request.user.is_authenticated)
+                else ''
+            )
+
             for item in items:
                 try:
                     # Try to find the product by ID first (frontend sends 'product' field)
@@ -2564,23 +2573,46 @@ class OrderViewSet(viewsets.ModelViewSet):
                         product = Product.objects.filter(name__icontains=item['product_name']).first()
                     
                     if product:
-                        from decimal import Decimal, ROUND_HALF_UP
                         from products.models import Size, DisplayUnit
 
                         unit_name = str(item.get('unit_name') or item.get('size') or '').strip()
                         unit_factor = Decimal('1.0000')
                         base_unit_name = str(item.get('base_unit_name') or product.unit or '').strip()
                         display_unit_id = item.get('display_unit')
-                        unit_price = item.get('unit_price', item.get('price', product.price))
+                        unit_price = Decimal(str(item.get('unit_price', item.get('price', product.price)) or '0'))
 
                         if display_unit_id:
                             du = DisplayUnit.objects.filter(id=display_unit_id).first()
                             if du is not None:
+                                resolved_any_display_unit = True
                                 unit_factor = Decimal(str(du.factor or '1')).quantize(Decimal('0.0001'))
                                 unit_name = (du.abbreviation or du.name or unit_name).strip()
-                                base_price = product.discount_price if (product.discount_price and product.discount_price < product.price) else product.price
+
+                                # Pick correct tier base price (External WS / Internal WS / Retail)
+                                if is_wholesale_user and ws_user_type in ('RESTAURANT', 'EXTERNAL_WHOLESALE'):
+                                    if product.restaurant_discount_price and product.restaurant_discount_price > 0 and (not product.restaurant_price or product.restaurant_discount_price < product.restaurant_price):
+                                        base_price = product.restaurant_discount_price
+                                    elif product.restaurant_price and product.restaurant_price > 0:
+                                        base_price = product.restaurant_price
+                                    elif product.wholesale_discount_price and product.wholesale_discount_price > 0 and (not product.wholesale_price or product.wholesale_discount_price < product.wholesale_price):
+                                        base_price = product.wholesale_discount_price
+                                    elif product.wholesale_price and product.wholesale_price > 0:
+                                        base_price = product.wholesale_price
+                                    else:
+                                        base_price = product.discount_price if (product.discount_price and product.discount_price < product.price) else product.price
+                                elif is_wholesale_user:
+                                    if product.wholesale_discount_price and product.wholesale_discount_price > 0 and (not product.wholesale_price or product.wholesale_discount_price < product.wholesale_price):
+                                        base_price = product.wholesale_discount_price
+                                    elif product.wholesale_price and product.wholesale_price > 0:
+                                        base_price = product.wholesale_price
+                                    else:
+                                        base_price = product.discount_price if (product.discount_price and product.discount_price < product.price) else product.price
+                                else:
+                                    base_price = product.discount_price if (product.discount_price and product.discount_price < product.price) else product.price
+
                                 unit_price = (Decimal(str(base_price)) * unit_factor).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
+                        qty_int = max(1, int(item.get('quantity', 1) or 1))
                         # Map size string to Size object
                         size_name = unit_name or item.get('size')
                         size_obj = None
@@ -2590,16 +2622,26 @@ class OrderViewSet(viewsets.ModelViewSet):
                         OrderItem.objects.create(
                             order=order,
                             product=product,
-                            quantity=item.get('quantity', 1),
+                            quantity=qty_int,
                             unit_price=unit_price,
                             unit_name=unit_name,
                             unit_factor=unit_factor,
                             base_unit_name=base_unit_name,
                             size=size_obj
                         )
+                        computed_items_subtotal += (Decimal(qty_int) * Decimal(str(unit_price))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                 except Exception as e:
                     # If product not found, continue with other items
                     continue
+
+            # Keep order subtotal & total strictly synced with server-verified sub-unit line totals
+            if resolved_any_display_unit and computed_items_subtotal > Decimal('0.00'):
+                ship_dec = Decimal(str(shipping_cost or '0')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                disc_dec = Decimal(str(discount_amount or '0')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.cart_subtotal = computed_items_subtotal
+                order.promo_discount = min(computed_items_subtotal, disc_dec)
+                order.total_amount = max(Decimal('0.00'), computed_items_subtotal - order.promo_discount + ship_dec).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                order.save(update_fields=['cart_subtotal', 'promo_discount', 'total_amount'])
 
             # Create payment record
             payment_method_from_frontend = str(payment_data.get('payment_method') or 'card').lower()
