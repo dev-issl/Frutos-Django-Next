@@ -225,7 +225,13 @@ export default function WholesaleFulfillmentModal({
       onSaved?.(updated);
       onClose?.();
     } catch (err) {
-      setError(err?.data?.detail || err?.message || "Failed to save fulfillment changes.");
+      const rawMsg = String(err?.data?.detail || err?.message || "");
+      const isHtml = rawMsg.includes("<!DOCTYPE") || rawMsg.includes("<html");
+      setError(
+        isHtml
+          ? "Server error occurred while saving changes. Please try again."
+          : rawMsg || "Failed to save fulfillment changes."
+      );
     } finally {
       setSaving(false);
     }

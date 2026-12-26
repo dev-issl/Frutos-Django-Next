@@ -834,7 +834,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         try:
             with transaction.atomic():
-                order = Order.objects.select_for_update().select_related('user', 'wholesale_user').filter(order_number=order_number).first()
+                order = Order.objects.select_for_update().filter(order_number=order_number).first()
                 if not order:
                     return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1128,9 +1128,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         try:
             with transaction.atomic():
-                order = Order.objects.select_for_update().select_related(
-                    'user', 'wholesale_user', 'payment', 'fulfillment_store'
-                ).filter(order_number=order_number).first()
+                order = Order.objects.select_for_update().filter(order_number=order_number).first()
                 if not order:
                     return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
 
