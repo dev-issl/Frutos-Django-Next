@@ -173,9 +173,10 @@ function normalizeProduct(p) {
     const image = buildImageUrl(rawImage) || PLACEHOLDER
 
     const originalPrice = Number(p.price || 0)
-    const discountedPrice = p.discount_price ? Number(p.discount_price) : null
-    const effectivePrice = discountedPrice || originalPrice
-    const oldPrice = discountedPrice ? originalPrice : null
+    const discountedPrice = p.discount_price !== null && p.discount_price !== undefined && p.discount_price !== '' ? Number(p.discount_price) : null
+    const hasValidDiscount = discountedPrice !== null && Number.isFinite(discountedPrice) && discountedPrice > 0 && discountedPrice < originalPrice
+    const effectivePrice = hasValidDiscount ? discountedPrice : originalPrice
+    const oldPrice = hasValidDiscount ? originalPrice : null
 
     const additionalImages = (p.additional_images || [])
         .map(img => buildImageUrl(img.image || img))
