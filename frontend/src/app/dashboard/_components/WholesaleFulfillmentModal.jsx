@@ -59,7 +59,14 @@ function computeRowTotalPrice(row) {
   return Math.round(qty * price * 100) / 100;
 }
 
-export default function WholesaleFulfillmentModal({ open, order, onClose, onSaved }) {
+export default function WholesaleFulfillmentModal({
+  open,
+  order,
+  onClose,
+  onSaved,
+  endpoint = null,
+  titleLabel = "Edit Wholesale Order Details",
+}) {
   const [rows, setRows] = useState(() => buildInitialRows(order));
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -211,10 +218,10 @@ export default function WholesaleFulfillmentModal({ open, order, onClose, onSave
         })),
       };
 
-      const updated = await api.post(
-        `/api/orders/${encodeURIComponent(order.order_number)}/wholesale-fulfillment-edit/`,
-        payload
-      );
+      const targetEndpoint =
+        endpoint ||
+        `/api/orders/${encodeURIComponent(order.order_number)}/wholesale-fulfillment-edit/`;
+      const updated = await api.post(targetEndpoint, payload);
       onSaved?.(updated);
       onClose?.();
     } catch (err) {
@@ -235,7 +242,7 @@ export default function WholesaleFulfillmentModal({ open, order, onClose, onSave
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Edit Wholesale Order Details · <span className="font-mono text-[#00694C]">#{order.order_number}</span>
+              {titleLabel} · <span className="font-mono text-[#00694C]">#{order.order_number}</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Adjust unit, quantity, boxes, weight, total weight, sale price &amp; total price. Every change is recorded in the Audit Log.

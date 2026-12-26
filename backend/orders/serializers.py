@@ -702,7 +702,7 @@ class OrderReadSerializer(serializers.ModelSerializer):
             'delivery_date', 'delivery_slot_label',
             'tracking_number', 'is_wholesale_order', 'user_type', 'fulfillment_store',
             'fulfillment_store_name', 'fulfillment_store_code', 'wholesale_id',
-            'ordered_at', 'is_deleted', 'deleted_at', 'deleted_by_name',
+            'ordered_at', 'is_deleted', 'deleted_at', 'deleted_by_name', 'created_by_staff',
             'items', 'payment', 'updates',
         ]
 

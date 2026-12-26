@@ -1083,11 +1083,11 @@ class OrderViewSet(viewsets.ModelViewSet):
             except Exception:
                 staff_profile = None
 
-        can_staff_edit = bool(
+        has_staff_perm = bool(
             staff_profile
             and (staff_profile.can_update_orders or staff_profile.can_edit_wholesale_order_details)
         )
-        if not (is_admin or can_staff_edit):
+        if not (is_admin or staff_profile):
             return Response(
                 {'detail': 'You do not have permission to edit order invoices.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1134,16 +1134,23 @@ class OrderViewSet(viewsets.ModelViewSet):
                 if not order:
                     return Response({'detail': 'Order not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-                if not is_admin and str(order.status or '').upper() != 'PENDING':
-                    return Response(
-                        {
-                            'detail': (
-                                f'Staff cannot edit an invoice when order status is {order.status}. '
-                                'Editing by staff is only allowed while the order is Pending.'
-                            )
-                        },
-                        status=status.HTTP_403_FORBIDDEN,
-                    )
+                if not is_admin:
+                    is_order_creator = bool(staff_profile and order.created_by_staff_id == staff_profile.id)
+                    if not (has_staff_perm or is_order_creator):
+                        return Response(
+                            {'detail': 'You do not have permission to edit this order.'},
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
+                    if str(order.status or '').upper() != 'PENDING':
+                        return Response(
+                            {
+                                'detail': (
+                                    f'Staff cannot edit an order when order status is {order.status}. '
+                                    'Editing by staff is only allowed while the order is Pending.'
+                                )
+                            },
+                            status=status.HTTP_403_FORBIDDEN,
+                        )
 
                 audit_entries = []
                 order_update_fields = []
@@ -2488,14 +2495,21 @@ class OrderViewSet(viewsets.ModelViewSet):
                 default_name = getattr(regular_user, 'name', '')
                 default_email = getattr(regular_user, 'email', '')
 
+            # Detect if this order is being created by a Staff member (manual order -> start as PENDING)
+            is_staff_user = bool(
+                request.user
+                and request.user.is_authenticated
+                and str(getattr(request.user, 'user_type', '') or '').upper() == 'STAFF'
+            )
+
             # Create order data
             order_data = {
                 'user': order_user,
                 'wholesale_user': wholesale_user_obj,
                 'total_amount': total_amount,
                 'cart_subtotal': subtotal,
-                'status': Order.OrderStatus.PROCESSING,  # Set to processing after payment confirmation
-                'payment_status': Order.PaymentStatus.PAID,  # Mark as paid
+                'status': Order.OrderStatus.PENDING if is_staff_user else Order.OrderStatus.PROCESSING,
+                'payment_status': Order.PaymentStatus.PENDING if is_staff_user else Order.PaymentStatus.PAID,
                 'shipping_address': shipping_address,
                 'shipping_method': shipping_method,
                 'tracking_number': tracking_number,
@@ -2504,7 +2518,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                 'customer_phone': request.data.get('customer_phone') or default_phone,
             }
 
-            if request.user and request.user.is_authenticated and getattr(request.user, 'user_type', '') == 'STAFF':
+            if is_staff_user:
                 from staff.models import StaffProfile
                 staff_profile = StaffProfile.objects.filter(user=request.user).first()
                 if staff_profile:
@@ -2603,12 +2617,20 @@ class OrderViewSet(viewsets.ModelViewSet):
             
             payment = OrderPayment.objects.create(**payment_record_data)
 
-            # Create order update for payment confirmation
-            OrderUpdate.objects.create(
-                order=order,
-                status=Order.OrderStatus.PROCESSING,
-                notes=f"Payment confirmed. Transaction ID: {transaction_id}. {comment if comment else ''}"
-            )
+            # Create order update for order creation / payment confirmation
+            if is_staff_user:
+                staff_label = getattr(request.user, 'name', '') or getattr(request.user, 'email', '') or 'Staff'
+                OrderUpdate.objects.create(
+                    order=order,
+                    status=Order.OrderStatus.PENDING,
+                    notes=f"Manual order created by staff ({staff_label}) — Pending confirmation. {comment if comment else ''}".strip()
+                )
+            else:
+                OrderUpdate.objects.create(
+                    order=order,
+                    status=Order.OrderStatus.PROCESSING,
+                    notes=f"Payment confirmed. Transaction ID: {transaction_id}. {comment if comment else ''}"
+                )
 
             # ── Send Notifications ────────────────────────────────────────
             from accounts.notifications import send_admin_notification
@@ -2616,8 +2638,12 @@ class OrderViewSet(viewsets.ModelViewSet):
             try:
                 send_admin_notification(
                     notification_type='admin_alert',
-                    title='New Order Placed (Paid) 🛍️',
-                    message=f'Order #{order.order_number} has been paid and confirmed. Total: €{order.total_amount}',
+                    title='New Order Placed (Pending) 🛍️' if is_staff_user else 'New Order Placed (Paid) 🛍️',
+                    message=(
+                        f'Staff order #{order.order_number} is pending confirmation. Total: €{order.total_amount}'
+                        if is_staff_user
+                        else f'Order #{order.order_number} has been paid and confirmed. Total: €{order.total_amount}'
+                    ),
                     metadata={'orderNumber': str(order.order_number), 'icon': 'shopping_bag'}
                 )
             except Exception as e:

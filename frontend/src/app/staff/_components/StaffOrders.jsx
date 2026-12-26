@@ -60,6 +60,17 @@ function TrackOrdersSection({ profile }) {
   const canOpenUpdateModal = canChangeStatus || canUpdateDetails;
   const canEditWholesaleDetails = Boolean(profile?.can_edit_wholesale_order_details);
 
+  const canStaffEditOrderItems = (order) => {
+    if (!order || !isOrderPending(order)) return false;
+    const isCreator = Boolean(
+      profile?.id && order.created_by_staff && Number(order.created_by_staff) === Number(profile.id)
+    );
+    if (order.is_wholesale_order) {
+      return canEditWholesaleDetails || canUpdateDetails || isCreator;
+    }
+    return canUpdateDetails || canEditWholesaleDetails || isCreator;
+  };
+
   const updateOrderFields = [
     ...(canChangeStatus
       ? [{
@@ -115,8 +126,17 @@ function TrackOrdersSection({ profile }) {
           searchable
           searchKeys={["order_number", "customer_name", "customer_email"]}
           actions={(row) => (
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setViewItem(row)} className="db-icon-btn cursor-pointer" title="View"><Eye size={14} /></button>
+            <div className="flex justify-end gap-1.5">
+              <button onClick={() => setViewItem(row)} className="db-icon-btn cursor-pointer" title="View Order"><Eye size={14} /></button>
+              {canStaffEditOrderItems(row) && (
+                <button
+                  onClick={() => setFulfillmentItem(row)}
+                  className="inline-flex items-center justify-center p-1.5 rounded-lg text-[#00694C] bg-emerald-50 border border-emerald-200/80 hover:bg-emerald-100 transition-colors cursor-pointer"
+                  title={row.is_wholesale_order ? "Edit Order Items & Details" : "Edit Order Items (Add / Qty / Price)"}
+                >
+                  <Package size={14} />
+                </button>
+              )}
               {canOpenUpdateModal && (
                 <button
                   onClick={() => setEditItem(row)}
@@ -125,9 +145,6 @@ function TrackOrdersSection({ profile }) {
                 >
                   <Pencil size={14} />
                 </button>
-              )}
-              {canEditWholesaleDetails && row.is_wholesale_order && isOrderPending(row) && (
-                <button onClick={() => setFulfillmentItem(row)} className="db-icon-btn text-[#00694C] hover:bg-emerald-50 cursor-pointer" title="Edit Wholesale Details"><Package size={14} /></button>
               )}
               {profile?.can_delete_orders && (
                 <button onClick={() => setDeleteItem(row)} className="db-icon-btn text-red-500 hover:text-red-700 hover:bg-red-50 cursor-pointer" title="Delete"><Trash2 size={14} /></button>
@@ -199,23 +216,21 @@ function TrackOrdersSection({ profile }) {
           <Modal open={!!viewItem} onClose={() => setViewItem(null)} title={`Order Details: ${viewItem?.order_number}`} maxWidth="max-w-3xl">
             {viewItem && (
               <div className="space-y-4 pb-1">
-                {(canOpenUpdateModal || (canEditWholesaleDetails && viewItem.is_wholesale_order)) && (
+                {(canOpenUpdateModal || canStaffEditOrderItems(viewItem) || !isOrderPending(viewItem)) && (
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    {canEditWholesaleDetails && viewItem.is_wholesale_order && (
-                      isOrderPending(viewItem) ? (
-                        <button
-                          type="button"
-                          onClick={() => setFulfillmentItem(viewItem)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00694C] hover:bg-[#085041] text-white text-xs font-semibold cursor-pointer"
-                        >
-                          <Pencil size={13} /> Edit Wholesale Details (Unit / Qty / Weight / Price)
-                        </button>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-xs font-medium">
-                          <Lock size={12} /> Wholesale editing locked while status is {viewItem.status}
-                        </span>
-                      )
-                    )}
+                    {canStaffEditOrderItems(viewItem) ? (
+                      <button
+                        type="button"
+                        onClick={() => setFulfillmentItem(viewItem)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00694C] hover:bg-[#085041] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <Pencil size={13} /> Edit Order Items (Add / Qty / Unit / Price)
+                      </button>
+                    ) : !isOrderPending(viewItem) ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-xs font-medium">
+                        <Lock size={12} /> Item editing locked while status is {viewItem.status}
+                      </span>
+                    ) : null}
                     {canOpenUpdateModal && (
                       <button
                         type="button"
@@ -426,6 +441,12 @@ function TrackOrdersSection({ profile }) {
             key={fulfillmentItem?.order_number || "staff-ws-fulfill"}
             open={Boolean(fulfillmentItem)}
             order={fulfillmentItem}
+            endpoint={
+              fulfillmentItem
+                ? `/api/orders/${encodeURIComponent(fulfillmentItem.order_number)}/edit-invoice/`
+                : null
+            }
+            titleLabel={fulfillmentItem?.is_wholesale_order ? "Edit Wholesale Order Details" : "Edit Order Items"}
             onClose={() => setFulfillmentItem(null)}
             onSaved={(updated) => {
               setViewItem(updated);
