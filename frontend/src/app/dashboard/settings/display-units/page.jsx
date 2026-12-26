@@ -333,7 +333,7 @@ export default function DisplayUnitsPage() {
     if (!deleteItem) return;
     setDeleting(true);
     try {
-      await displayUnitsService.remove(deleteItem.id);
+      await displayUnitsService.delete(deleteItem.id);
       toast.success("Unit deleted successfully!");
       await mutate();
       setDeleteItem(null);
