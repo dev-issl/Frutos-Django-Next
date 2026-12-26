@@ -2462,14 +2462,11 @@ class OrderViewSet(viewsets.ModelViewSet):
                     # ValueError/TypeError for invalid numeric conversion
                     pass
             
-            # If no shipping method found and not free shipping, get the first active one as default
+            # If no shipping method found and not free shipping, get the first active one as default.
+            # When the store uses DeliveryOption/store-level fees without legacy ShippingMethod rows,
+            # safely allow shipping_method=None (Order.shipping_method is nullable).
             if not shipping_method and shipping_method_id != 'free':
                 shipping_method = ShippingMethod.objects.filter(is_active=True).first()
-                if not shipping_method:
-                    return Response({
-                        'success': False,
-                        'message': 'No shipping method available. Please contact support.'
-                    }, status=status.HTTP_400_BAD_REQUEST)
 
             # Generate tracking number
             import datetime

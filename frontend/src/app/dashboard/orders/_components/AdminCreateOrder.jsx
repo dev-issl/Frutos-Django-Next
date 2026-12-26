@@ -551,6 +551,7 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
       const dateObj = deliveryDates[selectedDate];
       const slotObj = deliverySlots.find(s => String(s.id) === String(selectedSlot));
 
+      const fee = deliveryFee();
       const payload = {
         customer_name: form.name.trim(),
         customer_email: form.email.trim(),
@@ -572,8 +573,9 @@ export default function AdminCreateOrder({ onBack, storeId, onSuccess }) {
         delivery_slot: slotObj?.id ?? selectedSlot,
         delivery_slot_label: slotObj?.time || slotObj?.label || '',
         subtotal: calculateSubtotal(),
-        shipping_cost: deliveryFee(),
-        total_amount: calculateSubtotal() + deliveryFee(),
+        shipping_cost: fee,
+        ...(fee === 0 ? { shipping_method_id: "free" } : {}),
+        total_amount: calculateSubtotal() + fee,
         comment: "Manually created from Admin Portal"
       };
 
