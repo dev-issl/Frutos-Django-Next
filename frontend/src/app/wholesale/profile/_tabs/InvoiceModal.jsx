@@ -60,6 +60,109 @@ export default function InvoiceModal({ order, onClose }) {
   const address = order.street_address || ''
   const [mounted, setMounted] = useState(false)
   const [siteConfig, setSiteConfig] = useState(null)
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
+
+  const handleDownload = async () => {
+    const element = printRef.current
+    if (!element || downloading) return
+    setDownloading(true)
+    setDownloadError('')
+
+    const fileBase = `invoice-${order.order_number || order.id || 'wholesale'}`
+    try {
+      const { toPng } = await import('html-to-image')
+      const { jsPDF } = await import('jspdf')
+
+      // Capture full invoice DOM as crisp high-DPI PNG (supports Tailwind v4 colors)
+      const dataUrl = await toPng(element, {
+        quality: 0.98,
+        pixelRatio: 2,
+        backgroundColor: '#ffffff',
+        skipFonts: true,
+        width: element.scrollWidth,
+        height: element.scrollHeight,
+      })
+
+      const img = new Image()
+      await new Promise((resolve, reject) => {
+        img.onload = resolve
+        img.onerror = reject
+        img.src = dataUrl
+      })
+
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      })
+
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      const margin = 8
+      const usableWidth = pageWidth - margin * 2
+      const usableHeight = pageHeight - margin * 2
+      const renderedHeight = (img.naturalHeight * usableWidth) / img.naturalWidth
+
+      if (renderedHeight <= usableHeight) {
+        pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, renderedHeight)
+      } else {
+        // Multi-page A4 pagination without cutting rows abruptly
+        let heightLeft = renderedHeight
+        let positionY = margin
+
+        pdf.addImage(dataUrl, 'PNG', margin, positionY, usableWidth, renderedHeight)
+        heightLeft -= usableHeight
+
+        while (heightLeft > 0) {
+          positionY = margin - (renderedHeight - heightLeft)
+          pdf.addPage()
+          pdf.addImage(dataUrl, 'PNG', margin, positionY, usableWidth, renderedHeight)
+          heightLeft -= usableHeight
+        }
+      }
+
+      pdf.save(`${fileBase}.pdf`)
+    } catch (err) {
+      console.error('Wholesale invoice PDF generation failed:', err)
+      // Safe fallback: if a cross-origin logo taints the canvas, retry excluding external images
+      try {
+        const { toPng } = await import('html-to-image')
+        const { jsPDF } = await import('jspdf')
+        const dataUrl = await toPng(element, {
+          quality: 0.98,
+          pixelRatio: 2,
+          backgroundColor: '#ffffff',
+          skipFonts: true,
+          filter: (node) => {
+            if (node?.tagName === 'IMG') {
+              const src = node.getAttribute('src') || ''
+              return src.startsWith('/') || src.startsWith('data:') || src.startsWith(window.location.origin)
+            }
+            return true
+          },
+        })
+        const img = new Image()
+        await new Promise((resolve, reject) => {
+          img.onload = resolve
+          img.onerror = reject
+          img.src = dataUrl
+        })
+        const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+        const pageWidth = pdf.internal.pageSize.getWidth()
+        const margin = 8
+        const usableWidth = pageWidth - margin * 2
+        const renderedHeight = (img.naturalHeight * usableWidth) / img.naturalWidth
+        pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, renderedHeight)
+        pdf.save(`${fileBase}.pdf`)
+      } catch (fallbackErr) {
+        console.error('Fallback PDF download failed:', fallbackErr)
+        setDownloadError('Download failed. Please use Print → Save as PDF.')
+      }
+    } finally {
+      setDownloading(false)
+    }
+  }
   
   useEffect(() => {
     setMounted(true)
@@ -90,21 +193,40 @@ export default function InvoiceModal({ order, onClose }) {
           onClick={e => e.stopPropagation()}
         >
           {/* Top action bar */}
-          <div className="flex items-center justify-center gap-2 p-3 bg-white border-b border-gray-200 rounded-t">
-            <button className="bg-[#fbbf24] hover:bg-[#f59e0b] text-white font-medium px-4 py-1.5 rounded text-sm flex items-center gap-2 transition-colors">
-              <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-              Download
+          <div className="flex flex-wrap items-center justify-center gap-2 p-3 bg-white border-b border-gray-200 rounded-t">
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={downloading}
+              className="bg-[#fbbf24] hover:bg-[#f59e0b] disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium px-4 py-1.5 rounded text-sm flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              {downloading ? (
+                <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeOpacity="0.3" />
+                  <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+              )}
+              {downloading ? 'Downloading...' : 'Download'}
             </button>
             <button 
+              type="button"
               onClick={handlePrint}
-              className="bg-gray-500 hover:bg-gray-600 text-white font-medium px-4 py-1.5 rounded text-sm flex items-center gap-2 transition-colors"
+              className="bg-gray-500 hover:bg-gray-600 text-white font-medium px-4 py-1.5 rounded text-sm flex items-center gap-2 transition-colors cursor-pointer"
             >
               <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
               Print
             </button>
+            {downloadError && (
+              <span className="w-full text-center text-xs text-red-600 font-medium mt-1">
+                {downloadError}
+              </span>
+            )}
             <button 
+              type="button"
               onClick={onClose}
-              className="absolute right-4 top-4 text-gray-400 hover:text-gray-700"
+              className="absolute right-4 top-4 text-gray-400 hover:text-gray-700 cursor-pointer"
             >
               <svg width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
             </button>
